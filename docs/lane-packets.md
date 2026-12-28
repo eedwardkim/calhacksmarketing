@@ -127,11 +127,9 @@ flowchart LR
    - Cal Hacks preset (`fixtures/presets/calhacks.ts`) defines `Cal Hacks 14.0` stages (`Profile`, `Short Essays`, `Resume`, `Submitted`, `Checked In`), default big source buckets (Campus Flyers QR, Instagram Bio & Stories, Email Blasts, Club Partners, Discord & Community, LinkedIn — **no `Unattributed` bucket**!), display label `"Stalled Apps"` for `/incomplete`, and `series_key='calhacks'`.
    - Non-Hive preset (`fixtures/presets/non_hive_events.ts`) defines a repeat-conversion / no-`/r/` / no-draft-autosave / no-admissions-firewall tenant (e.g., community RSVP/workshop org using CSV/webhook conversions) so generalizability is proven on day 1.
 5. **Signed click ref wire spec + shared test vectors (`packages/contracts/src/signed-ref.ts` + `fixtures/ref-vectors.json`):**
-   - Alphabet: URL-safe base64url (no padding). Format: `<ver>.<kid>.<payload>.<sig>` (compact, QR-friendly, ≤~64 chars typical).
-   - Fields in payload: `binding_ref` (canonical placement ref), `cid` (random compact click ID, 64–80 bits), `iat` (epoch seconds), `exp` (configurable TTL; default 7d–60d documented explicitly per link class with `is_nurture` flag), `origin_mode` (`e`=edge, `o`=origin), `flags` (e.g., fallback/preview).
-   - **Key-custody honesty rule:**
-     - Default for trusted first-party origins (e.g., Hive): truncated HMAC-SHA256 (128-bit = 22 chars) with separate `edge_mint_kid` vs. `origin_mint_kid`; **explicitly documented** that symmetric HMAC protects against client URL tampering across hops, NOT forgery by a compromised origin holding the shared secret.
-     - Optional untrusted-origin mode reserved in `ver='2'` (`Ed25519` asymmetric verify-only; documented as longer URL).
+   - Use the exact canonical wire format from `docs/canonical-spec.md`: external `ref7` is 7 uppercase Crockford Base32 chars (6 CSPRNG + 1 Luhn-mod-32 check) and internal signed click ref is `<ref7>.<sig36>` (44 chars total). Binary signed payload is version/source nibble, key id, timestamp, 48-bit click nonce, and 80-bit truncated HMAC-SHA256.
+   - Verification TTL is 60 days; short hour-scale TTLs are banned because they break delayed email/browser opens.
+   - **Key-custody honesty rule:** symmetric HMAC protects against end-user/browser tampering and edge/origin flag spoofing, not forgery by a malicious tenant operator holding the origin verification key. Asymmetric verification is reserved for untrusted/reward-bearing deployments.
    - **Precedence & dedupe rules:**
      - `click` vs. `shared`: first distinct `subject_id` binding a `cid` earns `click`; later distinct `subject_id`s binding the same `cid` earn `shared` (never double-counted as separate clicks).
      - `retired` vs. `unknown_new`: explicit revocation list rejects `retired`; absent from stale snapshot + valid signature accepts as `unverified` (`ref_integrity='signed_click'`, flagged pending registry reconcile).
