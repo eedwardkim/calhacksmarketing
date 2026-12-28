@@ -2,7 +2,7 @@
 
 **Status:** **SOLE FROZEN CONTRACT / AUTHORITATIVE SPECIFICATION** (zero application code).
 **Working name:** Waggle (placeholder; trademark check pending).
-**Base repo commit:** `5850c4e` (`calhacksmarketing`; `.claude/` agents/skills already committed).
+**Base repo state:** current `devin/core-bootstrap` HEAD at launch; `5850c4e` introduced `.claude/` agents/skills, and later pre-B0 commits only synchronized planning docs.
 **Supersedes:** `working_merge.md`, `CANONICAL_SPEC.md` (v1), and all conflicting schema/wire/enum/layout/timing sections in `LANE_PACKETS.md`, `UX_SPEC.md`, and `TEST_MATRIX.md`. Also supersedes the repo-privatization hard-block and `ultracode+fast` notes in earlier independent audits (§8.5, §9.6).
 **Rule for coding lanes:** Read this specification (or your lane's extracted slice + `packages/contracts`). Where any older planning doc disagrees with `CANONICAL_SPEC_V2.md`, **V2 wins unconditionally**.
 
