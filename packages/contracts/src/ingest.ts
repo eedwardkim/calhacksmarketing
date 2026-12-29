@@ -36,6 +36,7 @@ import {
 const UTM_MAX_LEN = 128;
 // Also matches a percent-encoded "@", which hand-built URLs often carry.
 const EMAIL_PATTERN = /[^\s@]+(?:@|%40)[^\s@]+\.[^\s@]+/i;
+const SELF_REPORTED_SOURCE_MAX_LEN = 256;
 const VERSION_PREFIX = /^v([1-9]\d{0,8})_/;
 
 // --- UTM
@@ -190,7 +191,12 @@ export const StageEnteredPayloadSchema = z
     last_active_at: Iso8601Schema.nullable().optional(),
     is_returning: z.boolean().nullable().optional(),
     referrer_subject_id: ExternalSubjectIdSchema.nullable().optional(),
-    self_reported_source: z.string().nullable().optional(),
+    self_reported_source: z
+      .string()
+      .max(SELF_REPORTED_SOURCE_MAX_LEN)
+      .refine((value) => !hasControlChar(value), { message: 'control_character' })
+      .nullable()
+      .optional(),
     inline_ref: InlineRefSchema.nullable().optional(),
   })
   .refine(hmacVersionAgrees, HMAC_VERSION_CONFLICT);
@@ -332,14 +338,16 @@ export const EdgeBatchItemSchema = z
     occurred_at: Iso8601UtcSchema,
   })
   .refine(
-    // A KV miss has no tenant, and a signed ref is never minted without an org_id (§3.2).
+    // A KV hit names the whole tenant. A miss names none of it, and nothing was minted or verified (§3.2).
     (item) =>
-      item.org_id !== null ||
-      (item.program_id === null &&
-        item.placement_ref_id === null &&
-        item.click_id === null &&
-        item.ref_integrity !== 'signed_click'),
-    { message: 'tenantless_item_has_tenant_fields', path: ['org_id'] },
+      item.org_id !== null
+        ? item.program_id !== null && item.placement_ref_id !== null
+        : item.program_id === null &&
+          item.placement_ref_id === null &&
+          item.click_id === null &&
+          item.ref_integrity === null &&
+          !item.is_nurture,
+    { message: 'tenant_fields_must_be_all_or_none', path: ['org_id'] },
   );
 export type EdgeBatchItem = z.infer<typeof EdgeBatchItemSchema>;
 

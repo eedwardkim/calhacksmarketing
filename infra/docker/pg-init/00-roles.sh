@@ -35,7 +35,7 @@ ALTER ROLE app_web    LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NORE
 ALTER ROLE app_worker LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION INHERIT PASSWORD :'app_worker_pw';
 
 -- The resolver can never log in and has no credential. BYPASSRLS is reachable only through the
--- seven SECURITY DEFINER functions it owns.
+-- eight SECURITY DEFINER functions it owns.
 ALTER ROLE waggle_resolver NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION BYPASSRLS PASSWORD NULL;
 
 -- SET lets migrations transfer function ownership; INHERIT FALSE keeps BYPASSRLS away from migrator.

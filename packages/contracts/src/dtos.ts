@@ -28,6 +28,7 @@ import {
   PublishedFormSchema,
   ReminderStatusSchema,
   RoleSchema,
+  SubjectWarmthTierSchema,
 } from './enums';
 import type { ClickOriginMode } from './enums';
 import { ExternalSubjectIdSchema, IdentityNamespaceSchema } from './ingest';
@@ -267,18 +268,24 @@ export const IncompleteResponseDtoSchema = z.strictObject({
 });
 export type IncompleteResponseDto = z.infer<typeof IncompleteResponseDtoSchema>;
 
+/** Folds case and dashes like the CHECK constraints on source_bucket.key, so no spelling slips through. */
+function isComputedRowKey(key: string): boolean {
+  const normalized = key.trim().toLowerCase().replace(/-/g, '_');
+  return BANNED_SOURCE_BUCKET_KEYS.some((banned) => banned === normalized);
+}
+
 export const IncompleteBrowserItemSchema = z.strictObject({
   ...incompletePersonShape,
   /** Null for the Unattributed residual, which is not a bucket. */
   source_bucket_key: z
     .string()
     .min(1)
-    .refine((key) => !BANNED_SOURCE_BUCKET_KEYS.some((banned) => banned === key), { message: 'computed_row_key' })
+    .refine((key) => !isComputedRowKey(key), { message: 'computed_row_key' })
     .nullable(),
   source_bucket_label: z.string().min(1).nullable(),
   placement_ref_code: Ref7Schema.optional(),
   attribution_label: z.string().min(1),
-  warmth_tier: z.string().min(1).nullable(),
+  warmth_tier: SubjectWarmthTierSchema.nullable(),
 });
 export type IncompleteBrowserItem = z.infer<typeof IncompleteBrowserItemSchema>;
 

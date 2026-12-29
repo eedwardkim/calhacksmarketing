@@ -8,7 +8,7 @@ import { createScratchDatabase, type ScratchDatabase } from './testing/scratch';
 
 const INFRA_TABLES = ['edge_unknown_ref_daily', 'r2_replay_object', 'schema_migrations'];
 const RESOLVERS = [
-  'count_default_partition_rows', 'list_active_org_ids', 'list_edge_host_bindings', 'list_user_memberships',
+  'count_default_partition_rows', 'list_active_org_ids', 'list_compliance_org_ids', 'list_edge_host_bindings', 'list_user_memberships',
   'resolve_api_key', 'resolve_connection_for_webhook', 'resolve_short_binding',
 ];
 
@@ -115,14 +115,14 @@ describe('row level security coverage', () => {
 });
 
 describe('privileges', () => {
-  it('has seven locked-down resolvers owned by waggle_resolver', async () => {
+  it('has eight locked-down resolvers owned by waggle_resolver', async () => {
     const { rows } = await db.query<{ proname: string; prosecdef: boolean; proconfig: string[]; public_execute: boolean; web: boolean; worker: boolean }>(`
       select proname, prosecdef, proconfig, has_function_privilege('app_web', oid, 'execute') as web,
         has_function_privilege('app_worker', oid, 'execute') as worker,
         exists (select 1 from aclexplode(proacl) a where a.grantee = 0) as public_execute
       from pg_proc where pronamespace = 'public'::regnamespace and proowner = 'waggle_resolver'::regrole order by proname`);
     expect(rows.map((row) => row.proname)).toEqual(RESOLVERS);
-    const workerOnly = new Set(['count_default_partition_rows', 'list_active_org_ids']);
+    const workerOnly = new Set(['count_default_partition_rows', 'list_active_org_ids', 'list_compliance_org_ids']);
     for (const row of rows) {
       expect(row).toMatchObject({
         prosecdef: true, proconfig: ['search_path=public, pg_temp'], public_execute: false,

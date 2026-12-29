@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
-import { migrate } from './migrator';
+import { migrate, MIGRATIONS_DIR } from './migrator';
 import { createScratchDatabase, type ScratchDatabase } from './testing/scratch';
 
 let scratch: ScratchDatabase;
@@ -31,7 +31,10 @@ async function query<T extends pg.QueryResultRow>(sql: string): Promise<T[]> {
 
 describe('migration runner', () => {
   it('is idempotent on the real migrations', async () => {
-    expect(await migrate({ connectionString: scratch.migratorUrl })).toEqual({ applied: [], skipped: ['0001_b0_core.sql'] });
+    // Read from disk, so a lane that adds its own file does not have to edit this test.
+    const files = (await readdir(MIGRATIONS_DIR)).sort();
+    expect(files.slice(0, 2)).toEqual(['0001_b0_core.sql', '0002_b0_hardening.sql']);
+    expect(await migrate({ connectionString: scratch.migratorUrl })).toEqual({ applied: [], skipped: files });
   });
 
   it('applies 0020 after 0030 was already applied, and each file exactly once', async () => {
@@ -43,7 +46,7 @@ describe('migration runner', () => {
     expect(await run()).toEqual({ applied: ['0020_earlier_lane.sql', '0040_next_lane.sql'], skipped: ['0030_later_lane.sql'] });
     expect((await run()).applied).toEqual([]);
 
-    const rows = await query<{ filename: string }>(`select filename from schema_migrations where filename <> '0001_b0_core.sql' order by applied_at, filename`);
+    const rows = await query<{ filename: string }>(`select filename from schema_migrations where filename not in ('0001_b0_core.sql', '0002_b0_hardening.sql') and filename like '%_lane.sql' order by applied_at, filename`);
     expect(rows.map((row) => row.filename)).toEqual(['0030_later_lane.sql', '0020_earlier_lane.sql', '0040_next_lane.sql']);
   });
 

@@ -207,6 +207,12 @@ describe('subject-bearing payloads', () => {
     expect(stage({ ref: null })).toBe(false);
   });
 
+  it('bounds self_reported_source and rejects control characters in it', () => {
+    const stage = (self_reported_source: unknown) => StageEnteredPayloadSchema.safeParse({ ...stageEntered, self_reported_source }).success;
+    for (const value of [undefined, null, 'A friend told me', 'Caf\u00e9 \u{1f389}', 'x'.repeat(256)]) expect(stage(value)).toBe(true);
+    for (const value of ['x'.repeat(257), 'a\nb', 'a\u0000b', 'a\u007fb', 'a\u0085b', 7]) expect(stage(value)).toBe(false);
+  });
+
   it('rejects an empty instance_key and unknown state actions', () => {
     expect(accepts('stage.entered', { ...stageEntered, instance_key: '' })).toBe(false);
     expect(accepts('stage.entered', { ...stageEntered, state_action: 'approved' })).toBe(false);
@@ -337,6 +343,17 @@ describe('edge batch items', () => {
     expect(ok({ ...miss, click_id: CLICK_ID })).toBe(false);
     expect(ok({ ...miss, program_id: ID })).toBe(false);
     expect(ok({ ...miss, ref_integrity: 'signed_click' })).toBe(false);
+  });
+
+  it('names a tenant completely or not at all', () => {
+    for (const field of ['org_id', 'program_id', 'placement_ref_id']) {
+      expect(ok({ ...item, [field]: null }), `hit without ${field}`).toBe(false);
+      expect(ok({ ...miss, [field]: ID }), `miss with ${field}`).toBe(false);
+    }
+    expect(ok({ ...miss, ref_integrity: 'registry_bare' })).toBe(false);
+    expect(ok({ ...miss, is_nurture: true })).toBe(false);
+    // A retired binding is still a hit: its tenant is known although nothing was minted.
+    expect(ok({ ...item, click_id: null, ref_integrity: null, registry_status: 'retired' })).toBe(true);
   });
 
   it('caps a batch at 100 items', () => {

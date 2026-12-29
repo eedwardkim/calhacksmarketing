@@ -7,6 +7,7 @@ import {
   kvHostKey,
   kvProgramStateKey,
   normalizeBindingCode,
+  normalizeHostname,
   shouldWriteKv,
 } from './kv';
 
@@ -31,6 +32,10 @@ describe('edge KV keys', () => {
     expect(kvHostKey('Go.Example.Invalid.')).toBe('h:go.example.invalid');
     expect(kvHostKey('b\u00fccher.example.invalid')).toBe('h:xn--bcher-kva.example.invalid');
     for (const hostname of ['', 'a/b', 'user@host', 'host:8080', 'a b']) expect(() => kvHostKey(hostname)).toThrow(RangeError);
+    // Empty labels, including one behind an ideographic full stop, which the URL parser turns into a dot.
+    for (const hostname of ['.', '..', 'go.example.invalid..', 'go..example.invalid', '.go.example.invalid', 'go.example.invalid\u3002']) {
+      expect(() => normalizeHostname(hostname), hostname).toThrow(RangeError);
+    }
   });
 
   it('accepts only normalized binding codes', () => {

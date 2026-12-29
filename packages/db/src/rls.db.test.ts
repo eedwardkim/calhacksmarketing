@@ -189,22 +189,31 @@ describe('resolvers', () => {
     expect(await one(web, sql`select * from list_edge_host_bindings('GO.example.invalid')`))
       .toEqual([{ host_id: sharedHostId, org_id: null, status: 'active' }]);
     expect(await one(worker, sql`select list_active_org_ids() as id`)).toEqual([a.orgId, b.orgId].sort().map((id) => ({ id })));
+    expect(await one(worker, sql`select list_compliance_org_ids() as id`)).toEqual([a.orgId, b.orgId].sort().map((id) => ({ id })));
   });
 
-  it('stop resolving a suspended organization', async () => {
+  it('stop resolving a suspended organization, except for statutory work', async () => {
+    const edgeHost = async (hostname: string) => (await sql`select * from list_edge_host_bindings(${hostname})`.execute(web)).rows;
+    const dedicated = { host_id: hostA, org_id: a.orgId, status: 'active' };
+    expect(await edgeHost('A.example.invalid')).toEqual([dedicated]);
     const setStatus = (status: string) => inTenant(migrator, a.orgId, () => migrator.query('update organization set status = $1 where id = $2', [status, a.orgId]));
     await setStatus('suspended');
     try {
       expect((await sql`select * from resolve_short_binding(${sharedHostId}, '7K3QXMT')`.execute(web)).rows).toEqual([]);
       expect((await sql`select * from resolve_api_key('abcd1234', ${keyHash})`.execute(web)).rows).toEqual([]);
+      expect(await edgeHost('a.example.invalid')).toEqual([]);
+      expect(await edgeHost('go.example.invalid')).toEqual([{ host_id: sharedHostId, org_id: null, status: 'active' }]);
       expect((await sql`select list_active_org_ids() as id`.execute(worker)).rows).toEqual([{ id: b.orgId }]);
+      expect((await sql`select list_compliance_org_ids() as id`.execute(worker)).rows).toEqual([a.orgId, b.orgId].sort().map((id) => ({ id })));
     } finally {
       await setStatus('active');
     }
+    expect(await edgeHost('a.example.invalid')).toEqual([dedicated]);
   });
 
   it('are split between app_web and app_worker', async () => {
     expect((await pgFailure(sql`select list_active_org_ids()`.execute(web))).code).toBe('42501');
+    expect((await pgFailure(sql`select list_compliance_org_ids()`.execute(web))).code).toBe('42501');
     expect((await pgFailure(sql`select count_default_partition_rows()`.execute(web))).code).toBe('42501');
     expect((await pgFailure(sql`select * from resolve_api_key('abcd1234', 'x')`.execute(worker))).code).toBe('42501');
   });
@@ -219,10 +228,10 @@ describe('resolvers', () => {
 });
 
 describe('enqueue_worker_job', () => {
-  const enqueue = (orgId: string | null, task: string, payload: unknown, mode = 'replace') =>
+  const enqueue = (orgId: string | null, task: string, payload: unknown, mode = 'replace', jobKey: string | null = null) =>
     web.transaction().execute(async (trx) => {
       if (orgId) await sql`select set_config('app.org_id', ${orgId}, true)`.execute(trx);
-      return (await sql<{ id: number }>`select enqueue_worker_job(${task}, ${JSON.stringify(payload)}::jsonb, now(), null, ${mode}) as id`.execute(trx)).rows[0]?.id;
+      return (await sql<{ id: number }>`select enqueue_worker_job(${task}, ${JSON.stringify(payload)}::jsonb, now(), ${jobKey}, ${mode}) as id`.execute(trx)).rows[0]?.id;
     });
 
   it.each(['erasure.process', 'connector.test_connection', 'connector.sync', 'attribution.rerun', 'cycle.seal'])('accepts %s', async (task) => {
@@ -237,12 +246,34 @@ describe('enqueue_worker_job', () => {
     const attempts: [string | null, unknown][] = [
       [a.orgId, { org_id: b.orgId }], [a.orgId, {}], [a.orgId, { org_id: null }], [a.orgId, { org_id: 'not-a-uuid' }],
       [a.orgId, { org_id: [a.orgId] }], [a.orgId, [a.orgId]], [a.orgId, 'text'], [null, { org_id: a.orgId }], [null, {}], [null, { org_id: null }],
+      ['not-a-uuid', { org_id: a.orgId }], ['not-a-uuid', { org_id: 'not-a-uuid' }], // a malformed context is a denial, not a cast error
     ];
     for (const [org, payload] of attempts) expect((await pgFailure(enqueue(org, 'cycle.seal', payload))).code).toBe('42501');
   });
 
   it('rejects an unknown job_key_mode', async () => {
     expect((await pgFailure(enqueue(a.orgId, 'cycle.seal', { org_id: a.orgId }, 'other'))).code).toBe('22023');
+  });
+
+  it('accepts only job keys that carry the tenant prefix and a real suffix', async () => {
+    const withKey = async (jobKey: string) => (await pgFailure(enqueue(a.orgId, 'cycle.seal', { org_id: a.orgId }, 'replace', jobKey))).code;
+    const prefix = `${a.orgId}:`;
+    for (const jobKey of ['', 'seal', ':seal', a.orgId, `${a.orgId}seal`, ` ${prefix}seal`, `${b.orgId}:seal`, `${a.orgId.toUpperCase()}:seal`]) {
+      expect(await withKey(jobKey), JSON.stringify(jobKey)).toBe('42501');
+    }
+    for (const suffix of ['', '   ', '\t', ' \n\r\f\v', 'x'.repeat(476)]) expect(await withKey(prefix + suffix), JSON.stringify(suffix)).toBe('22023');
+    for (const suffix of ['seal', 'v', ' seal', 'x'.repeat(475)]) expect(await withKey(prefix + suffix), JSON.stringify(suffix)).toBeUndefined();
+  });
+
+  it('does not let raw SQL replace or suppress the pending job of another tenant', async () => {
+    const pending = () => sql<{ task: string; org: string }>`
+      select t.identifier as task, j.payload ->> 'org_id' as org from graphile_worker._private_jobs j
+      join graphile_worker._private_tasks t on t.id = j.task_id where j.key = ${`${b.orgId}:erase`}`.execute(worker);
+    await withTenantTx(web, b.orgId, (trx) => enqueueWorkerJob(trx, { task: 'erasure.process', orgId: b.orgId, jobKey: 'erase' }));
+    for (const mode of ['replace', 'preserve_run_at', 'unsafe_dedupe']) {
+      expect((await pgFailure(enqueue(a.orgId, 'cycle.seal', { org_id: a.orgId }, mode, `${b.orgId}:erase`))).code).toBe('42501');
+    }
+    expect((await pending()).rows).toEqual([{ task: 'erasure.process', org: b.orgId }]);
   });
 
   it('gives app_web no direct route into graphile_worker', async () => {

@@ -73,6 +73,64 @@ describe('organization and program rules', () => {
   });
 });
 
+describe('organization.default_host_id', () => {
+  const rule = '23514 organization_default_host_available';
+  const setDefault = (host: string | null, org: SeededTenant = t) => attempt('update organization set default_host_id = $1', [host], org);
+  const insertHost = (client: pg.Client, id: string, orgId: string) =>
+    client.query(`insert into host (id, org_id, hostname, is_shared, status) values ($1, $2, $3, false, 'active')`, [id, orgId, `${id}.example.invalid`]);
+  let own: string;
+  beforeAll(async () => {
+    own = uuidv7();
+    await inTenant(db, t.orgId, () => insertHost(db, own, t.orgId));
+  });
+
+  it('accepts a shared host or the own dedicated host, never the host of another tenant', async () => {
+    expect(await setDefault(sharedHost)).toBe('ok');
+    expect(await setDefault(own)).toBe('ok');
+    expect(await setDefault(null)).toBe('ok');
+    expect(await setDefault(own, other)).toBe(rule);
+  });
+
+  it('lets a transaction create the organization before its dedicated host', async () => {
+    const orgId = uuidv7();
+    const hostId = uuidv7();
+    await inTenant(db, orgId, async () => {
+      await db.query(`insert into organization (id, slug, name, default_host_id) values ($1, 'late-host', 'Late host', $2)`, [orgId, hostId]);
+      await insertHost(db, hostId, orgId);
+    });
+    const { rows } = await inTenant(db, orgId, () => db.query('select default_host_id from organization'));
+    expect(rows).toEqual([{ default_host_id: hostId }]);
+  });
+
+  it('judges the committed value only', async () => {
+    const create = (slug: string, fix?: string) => {
+      const orgId = uuidv7();
+      return pgFailure(inTenant(db, orgId, async () => {
+        await db.query('insert into organization (id, slug, name, default_host_id) values ($1, $2, $2, $3)', [orgId, slug, own]);
+        if (fix) await db.query(fix);
+      }));
+    };
+    expect(await create('borrowed-host')).toEqual({ code: '23514', constraint: 'organization_default_host_available' });
+    expect((await create('fixed-host', 'update organization set default_host_id = null')).code).toBeUndefined();
+    expect((await create('dropped-org', 'delete from organization')).code).toBeUndefined();
+  });
+
+  it('still checks the right tenant when the transaction moves app.org_id on, and restores it', async () => {
+    await expect(inTenant(db, other.orgId, async () => {
+      await db.query('update organization set default_host_id = $1', [own]);
+      await db.query(`select set_config('app.org_id', $1, true)`, [t.orgId]); // the owner of that host
+    })).rejects.toMatchObject({ code: '23514', constraint: 'organization_default_host_available' });
+
+    await expect(inTenant(db, t.orgId, async () => {
+      await db.query('update organization set default_host_id = $1', [own]);
+      await db.query(`select set_config('app.org_id', $1, true)`, [other.orgId]);
+      await db.query('set constraints all immediate');
+      expect((await db.query(`select current_setting('app.org_id') as org`)).rows).toEqual([{ org: other.orgId }]);
+      throw ROLLBACK;
+    })).rejects.toBe(ROLLBACK);
+  });
+});
+
 describe('buckets, placements and bindings', () => {
   const bucket = (key: string) => attempt(`insert into source_bucket (org_id, id, program_id, key, name, channel_group) values ($1, $2, $3, $4, 'n', 'g')`, [t.orgId, uuidv7(), t.programId, key]);
 
@@ -117,6 +175,10 @@ describe('buckets, placements and bindings', () => {
     expect(await bind(t, 'tenant-b/spring', 'alias')).toBe('23514 short_binding_shared_alias_prefix');
     expect(await bind(t, 'spring', 'alias', dedicated)).toBe('ok');
     expect(await bind(t, 'abcdefg', 'alias', dedicated)).toBe('23514 short_binding_code_format');
+    // Read by a person, i and l are 1 and o is 0: these would be looked up as canonical codes.
+    for (const code of ['lo1a2b8', 'ioioioi', '7k3qxml']) expect(await bind(t, code, 'alias', dedicated), code).toBe('23514 short_binding_code_format');
+    for (const code of ['summit2', 'lo1a2b', 'lo1a2b89', 'lo1a-b8']) expect(await bind(t, code, 'alias', dedicated), code).toBe('ok');
+    expect(await bind(t, 'tenant-a/lo1a2b8', 'alias')).toBe('ok'); // the prefix keeps it apart
     expect(await bind(t, 'admin/x', 'alias', dedicated)).toBe('23514 short_binding_reserved_segment');
     expect(await bind(t, 'ZZZZZZZ', 'canonical', dedicated)).toBe('23514 short_binding_canonical_matches_ref');
     // Same answer for a dedicated host of another tenant and for a host that does not exist.
@@ -134,6 +196,97 @@ describe('buckets, placements and bindings', () => {
     expect(await attempt(`with p as (update placement_ref set published_form = 'wrapped') update short_binding set status = 'retired'`)).toBe(rule);
     // A retired placement no longer promises anything.
     expect(await attempt(`with p as (update placement_ref set published_form = 'wrapped', status = 'retired', retired_at = now()) update short_binding set status = 'retired'`)).toBe('ok');
+  });
+
+  describe('published_form when its connection changes', () => {
+    const rule = '23514 placement_ref_published_form';
+    const change = (sql: string, params: unknown[] = []) => attempt(sql, params, other); // one direct placement, one connection
+    const arrivals = (value: unknown) => change('update connection set capability_manifest_json = $1', [JSON.stringify({ supports_arrival_logging: value })]);
+
+    it('refuses to disable, delete, move or downgrade the last connection that logs arrivals', async () => {
+      const program = uuidv7();
+      await inTenant(db, other.orgId, () => db.query(`insert into program (org_id, id, slug, name, timezone, currency, audience_age_policy) values ($1, $2, 'autumn', 'Autumn', 'UTC', 'USD', 'adult_18_plus')`, [other.orgId, program]));
+      for (const status of ['disabled', 'error', 'pending']) expect(await change('update connection set status = $1', [status])).toBe(rule);
+      expect(await change('delete from connection')).toBe(rule);
+      expect(await change('update connection set program_id = $1', [program])).toBe(rule);
+      expect(await change('update connection set program_id = null')).toBe(rule);
+      expect(await change(`update connection set capability_manifest_json = '{}'`)).toBe(rule);
+      // Anything but a JSON true is "no", and never a cast error.
+      for (const value of [false, null, 'true', 'maybe', 1, [true]]) expect(await arrivals(value), JSON.stringify(value)).toBe(rule);
+    });
+
+    it('allows changes that keep the promise', async () => {
+      expect(await arrivals(true)).toBe('ok');
+      expect(await change(`update connection set display_name = 'Renamed', last_sync_at = now()`)).toBe('ok');
+      const swap = `insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status)
+        select org_id, $1, program_id, connector_type, 'Replacement', capability_manifest_json, 'active' from connection where id = $2`;
+      const swapped = await pgFailure(inTenant(db, other.orgId, async () => {
+        await db.query('update connection set status = $1 where id = $2', ['disabled', other.connectionId]); // deferred, so the order is free
+        await db.query(swap, [uuidv7(), other.connectionId]);
+        await db.query('set constraints all immediate');
+        throw ROLLBACK;
+      }));
+      expect(swapped.code).toBeUndefined();
+    });
+
+    it('judges each program by its own placements', async () => {
+      const program = uuidv7(); // logs arrivals, publishes nothing
+      expect(await pgFailure(inTenant(db, other.orgId, async () => {
+        await db.query(`insert into program (org_id, id, slug, name, timezone, currency, audience_age_policy) values ($1, $2, 'quiet', 'Quiet', 'UTC', 'USD', 'adult_18_plus')`, [other.orgId, program]);
+        await db.query(`insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, 'webhook-generic', 'Quiet', '{"supports_arrival_logging": true}', 'active')`, [other.orgId, uuidv7(), program]);
+        await db.query(`update connection set status = 'disabled' where program_id = $1`, [program]);
+        await db.query('set constraints all immediate');
+        throw ROLLBACK;
+      }))).toEqual({ code: undefined, constraint: undefined });
+    });
+
+    it('lets the other connections of an already broken program change', async () => {
+      const failure = await pgFailure(inTenant(db, other.orgId, async () => {
+        const [mailer, silent] = [uuidv7(), uuidv7()];
+        await db.query(`insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values
+          ($1, $2, $4, 'mailer', 'Mailer', '{"supports_arrival_logging": false}', 'active'), ($1, $3, $4, 'mailer', 'No answer', '{}', 'active')`, [other.orgId, mailer, silent, other.programId]);
+        await db.query('alter table connection disable trigger enforce_published_form_on_connection'); // rolled back below
+        await db.query(`update connection set status = 'disabled' where id = $1`, [other.connectionId]);
+        await db.query('alter table connection enable trigger enforce_published_form_on_connection');
+        await db.query(`update connection set status = 'error' where id = $1`, [mailer]);
+        await db.query(`update connection set capability_manifest_json = capability_manifest_json || '{"supports_opt_out": true}' where id = $1`, [other.connectionId]);
+        await db.query('delete from connection where id in ($1, $2)', [mailer, silent]);
+        await db.query('set constraints all immediate');
+        throw ROLLBACK;
+      }));
+      expect(failure).toEqual({ code: undefined, constraint: undefined });
+    });
+
+    it('ignores retired and wrapped placements', async () => {
+      expect(await change(`with p as (update placement_ref set status = 'retired', retired_at = now()) update connection set status = 'disabled'`)).toBe('ok');
+      const wrapped = `with b as (insert into short_binding (id, host_id, code, code_kind, org_id, placement_ref_id, schedule_json) values ($1, $2, 'tenant-b/spring', 'alias', $3, $4, '{}')),
+        p as (update placement_ref set published_form = $5) update connection set status = 'disabled'`;
+      const params = [uuidv7(), sharedHost, other.orgId, other.placementId];
+      expect(await change(wrapped, [...params, 'wrapped'])).toBe('ok');
+      // Published first and judged on its own, so that only the connection trigger can refuse the second step.
+      expect(await pgFailure(inTenant(db, other.orgId, async () => {
+        await db.query(`insert into short_binding (id, host_id, code, code_kind, org_id, placement_ref_id, schedule_json) values ($1, $2, 'tenant-b/spring', 'alias', $3, $4, '{}')`, params);
+        await db.query(`update placement_ref set published_form = 'both'`);
+        await db.query('set constraints all immediate');
+        await db.query('set constraints all deferred');
+        await db.query(`update connection set status = 'disabled'`);
+      }))).toEqual({ code: '23514', constraint: 'placement_ref_published_form' });
+    });
+
+    it('checks the right tenant when the transaction moves app.org_id on, and restores it', async () => {
+      await expect(inTenant(db, other.orgId, async () => {
+        await db.query(`update connection set status = 'disabled'`);
+        await db.query(`select set_config('app.org_id', $1, true)`, [t.orgId]);
+      })).rejects.toMatchObject({ code: '23514', constraint: 'placement_ref_published_form' });
+
+      await expect(inTenant(db, other.orgId, async () => {
+        await db.query('update connection set status = status');
+        await db.query(`select set_config('app.org_id', $1, true)`, [t.orgId]);
+        await db.query('set constraints all immediate');
+        expect((await db.query(`select current_setting('app.org_id') as org`)).rows).toEqual([{ org: t.orgId }]);
+        throw ROLLBACK;
+      })).rejects.toBe(ROLLBACK);
+    });
   });
 
   it('still checks earlier tenants when one transaction moves app.org_id on', async () => {
@@ -210,6 +363,18 @@ describe('costs', () => {
     expect(await rollup('actual', 0)).toBe('ok');
     expect(await rollup('uncosted', 0)).toBe('23514 rollup_daily_uncosted_is_null');
     expect(await rollup('actual', null)).toBe('23514 rollup_daily_uncosted_is_null');
+  });
+});
+
+describe('rollup click origins', () => {
+  it('keeps every click counter on its own measurement point', async () => {
+    const rollup = (origin: string, counter: string) => attempt(`insert into rollup_daily (id, org_id, program_id, day, click_origin, provenance, ${counter}) values ($1, $2, $3, '2026-05-01', $4, 'first_party', 1)`, [uuidv7(), t.orgId, t.programId, origin]);
+    const allowed: Record<string, string[]> = { edge_clicks: ['edge_redirect'], origin_arrivals: ['origin_arrival'], carry_hits: ['origin_arrival', 'none'] };
+    for (const [counter, origins] of Object.entries(allowed)) {
+      for (const origin of ['edge_redirect', 'origin_arrival', 'none']) {
+        expect(await rollup(origin, counter), `${counter} on ${origin}`).toBe(origins.includes(origin) ? 'ok' : '23514 rollup_daily_click_origin_split');
+      }
+    }
   });
 });
 

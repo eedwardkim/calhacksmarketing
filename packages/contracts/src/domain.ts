@@ -3,6 +3,7 @@ import type { ATTRIBUTION_WINDOW_DAYS_ALLOWED } from './constants';
 import type {
   AllocationMode,
   AttributionView,
+  ContactLeadWarmthTier,
   ConversionState,
   CostEntryStatus,
   EntryKind,
@@ -10,6 +11,7 @@ import type {
   Provenance,
   RefIntegrity,
   RegistryStatus,
+  SubjectWarmthTier,
   TouchClass,
   TouchType,
 } from './enums';
@@ -209,11 +211,16 @@ export const CostBreakdownSchema = z.discriminatedUnion('status', [
 ]);
 export type CostBreakdown = z.infer<typeof CostBreakdownSchema>;
 
-// --- Warmth
+// --- Warmth (§7.3)
 
 /** Fields that do not exist for the requested population are null. */
 export interface WarmthInput {
   now: string;
+  /**
+   * True only when privacy_mode is M2 and cookie_mode is not off. Without it a contact lead is
+   * `unobservable`, which must not be mistaken for `cold`. Ignored for subjects.
+   */
+  cookie_tracking_enabled: boolean;
   last_active_at: string | null;
   last_click_at: string | null;
   completed_section_count: number | null;
@@ -224,7 +231,7 @@ export interface WarmthInput {
 }
 
 export interface WarmthResult {
-  tier: string;
+  tier: SubjectWarmthTier | ContactLeadWarmthTier;
   last_signal_at: string | null;
 }
 

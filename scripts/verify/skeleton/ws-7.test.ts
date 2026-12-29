@@ -46,7 +46,7 @@ describe('WS-7: database roles and isolation', () => {
     }
   });
 
-  it('resolves across tenants only through the seven resolver functions', async () => {
+  it('resolves across tenants only through the eight resolver functions', async () => {
     const count = async (db: Kysely<Database>, query: ReturnType<typeof sql>) => (await query.execute(db)).rows.length;
     const hostId = idOf(hive, 'host');
     expect(await count(web, sql`select * from list_edge_host_bindings('hive-demo.example.invalid')`)).toBe(1);
@@ -60,6 +60,7 @@ describe('WS-7: database roles and isolation', () => {
     expect((await sql`select org_id from resolve_api_key('skeleton', ${keyHash})`.execute(web)).rows).toEqual([{ org_id: nonHive.org_id }]);
     expect(await count(web, sql`select * from resolve_api_key('skeleton', ${'0'.repeat(64)})`)).toBe(0);
     expect(await count(worker, sql`select list_active_org_ids()`)).toBe(3);
+    expect(await count(worker, sql`select list_compliance_org_ids()`)).toBe(3);
     expect(await count(worker, sql`select * from count_default_partition_rows()`)).toBe(1);
   });
 

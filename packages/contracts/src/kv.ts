@@ -39,7 +39,10 @@ export type ProgramStateKvValue = z.infer<typeof ProgramStateKvValueSchema>;
 export function normalizeHostname(hostname: string): string {
   const bare = hostname.replace(/\.$/, '');
   if (!/^[^\s/\\?#@:%[\]]+$/.test(bare) || !URL.canParse(`https://${bare}`)) throw new RangeError('invalid hostname');
-  return new URL(`https://${bare}`).hostname;
+  const normalized = new URL(`https://${bare}`).hostname;
+  // The URL parser keeps empty labels ("a..b", "a..") and turns other Unicode full stops into dots.
+  if (normalized.split('.').includes('')) throw new RangeError('invalid hostname');
+  return normalized;
 }
 
 /** Canonical ref7 codes become uppercase, aliases lowercase. */

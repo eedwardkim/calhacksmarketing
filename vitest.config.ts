@@ -19,7 +19,7 @@ export default defineConfig({
         test: {
           name: 'db',
           environment: 'node',
-          include: ['packages/**/src/**/*.db.test.ts'],
+          include: ['packages/**/src/**/*.db.test.ts', 'apps/**/src/**/*.db.test.ts'],
           exclude: ['**/node_modules/**'],
           globalSetup: ['packages/db/src/testing/global-setup.ts'],
           testTimeout: 20_000,

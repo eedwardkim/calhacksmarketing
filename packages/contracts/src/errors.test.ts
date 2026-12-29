@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { PortNotImplementedError, createUnimplementedPort } from './errors';
+import { AuthGuardError, PortNotImplementedError, createUnimplementedPort } from './errors';
 import type { RateLimitPort } from './ports';
+
+describe('AuthGuardError', () => {
+  it.each([
+    ['unauthorized', 401],
+    ['forbidden', 403],
+    ['review_window_active', 403],
+    ['step_up_required', 403],
+  ] as const)('derives the status of %s', (code, status) => {
+    const error = new AuthGuardError(code, 'Static copy');
+    expect(error).toBeInstanceOf(Error);
+    expect(error).toMatchObject({ name: 'AuthGuardError', code, status, message: 'Static copy' });
+  });
+});
 
 describe('createUnimplementedPort', () => {
   const port = createUnimplementedPort<RateLimitPort>('RateLimitPort', 'L1');

@@ -72,6 +72,7 @@ record "$(find . \( -name .git -o -name node_modules -o -name .next -o -name '.n
 ALLOWED_HOSTS='registry\.npmjs\.org|(?:www\.)?npmjs\.com|github\.com|ghcr\.io|nodejs\.org|nextjs\.org|pnpm\.io'
 ALLOWED_HOSTS+='|spdx\.org|(?:www\.)?apache\.org|(?:www\.)?mozilla\.org|(?:www\.)?opensource\.org|scripts\.sil\.org|openfontlicense\.org'
 ALLOWED_HOSTS+='|json-schema\.org|(?:www\.)?schemastore\.org|json\.schemastore\.org|(?:www\.)?w3\.org|(?:www\.)?rfc-editor\.org|schema\.management\.azure\.com'
+ALLOWED_HOSTS+='|api\.cloudflare\.com' # edge KV REST API (V3 §9.3 EdgePublisherPort)
 HOST_START='(?<![\w-])(?<![\w-]\.)(?!(?:'"$ALLOWED_HOSTS"')(?![\w-]|\.\w))(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+'
 HOST_END='(?![\w-]|\.\w)'
 ANY_TLD='(?!(?:invalid|localhost|localdomain|test|example|local|internal)(?![\w-]))(?:xn--[a-z0-9-]+|[a-z]{2,24})'

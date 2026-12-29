@@ -293,6 +293,29 @@ export const ALLOCATION_MODES = ['additive', 'carve_out'] as const;
 export const AllocationModeSchema = z.enum(ALLOCATION_MODES);
 export type AllocationMode = z.infer<typeof AllocationModeSchema>;
 
+// --- Warmth (§7.3). Two ladders for two populations; a tier of one is never valid for the other.
+
+export const SUBJECT_WARMTH_TIERS = [
+  'terminal',
+  'stalled_deep',
+  'stalled_early',
+  'active_deep',
+  'active_early',
+  'account_only',
+] as const;
+export const SubjectWarmthTierSchema = z.enum(SUBJECT_WARMTH_TIERS);
+export type SubjectWarmthTier = z.infer<typeof SubjectWarmthTierSchema>;
+
+export const CONTACT_LEAD_WARMTH_TIERS = [
+  'unsubscribed_suppressed',
+  'warm',
+  'cool_dormant',
+  'cold',
+  'unobservable',
+] as const;
+export const ContactLeadWarmthTierSchema = z.enum(CONTACT_LEAD_WARMTH_TIERS);
+export type ContactLeadWarmthTier = z.infer<typeof ContactLeadWarmthTierSchema>;
+
 // --- Connections, sync and worker (§5.3, §9.4, §9.5)
 
 export const CONNECTION_STATUSES = ['pending', 'active', 'error', 'disabled'] as const;

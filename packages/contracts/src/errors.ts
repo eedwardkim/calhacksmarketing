@@ -13,6 +13,21 @@ export class PortNotImplementedError extends Error {
   }
 }
 
+export type AuthGuardErrorCode = 'unauthorized' | 'forbidden' | 'review_window_active' | 'step_up_required';
+
+/** Thrown by AuthGuardPort (§9.3). `message` reaches the client, so keep it static and free of identifiers. */
+export class AuthGuardError extends Error {
+  readonly code: AuthGuardErrorCode;
+  readonly status: 401 | 403;
+
+  constructor(code: AuthGuardErrorCode, message: string) {
+    super(message);
+    this.name = 'AuthGuardError';
+    this.code = code;
+    this.status = code === 'unauthorized' ? 401 : 403;
+  }
+}
+
 /** Stand-in that satisfies a port's type and fails loudly on the first call. */
 export function createUnimplementedPort<T extends object>(portName: string, lane: string): T {
   return new Proxy({} as T, {

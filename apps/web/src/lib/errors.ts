@@ -1,5 +1,5 @@
 import type { ApiErrorDto } from '@waggle/contracts/dtos';
-import { PortNotImplementedError } from '@waggle/contracts/errors';
+import { AuthGuardError, PortNotImplementedError } from '@waggle/contracts/errors';
 
 /** An expected failure. `message` is shown to people, so keep it static and free of input or identifiers. */
 export class ApiError extends Error {
@@ -29,6 +29,7 @@ export function toErrorResponse(error: unknown, requestId: string | null = null)
 
 function normalize(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
+  if (error instanceof AuthGuardError) return new ApiError(error.status, error.code, error.message);
   if (error instanceof PortNotImplementedError) return new ApiError(501, 'not_implemented', 'This feature is not available yet.');
   console.error(`[web] unhandled ${error instanceof Error ? error.name : typeof error}`);
   return new ApiError(500, 'internal_error', 'Something went wrong. Try again in a moment.');

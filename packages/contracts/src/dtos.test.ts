@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
+import { BANNED_SOURCE_BUCKET_KEYS } from './constants';
 import { CostBreakdownSchema, ReconciliationResultSchema } from './domain';
 import {
   ApiErrorDtoSchema,
@@ -14,7 +15,8 @@ import {
   ReminderResponseDtoSchema,
   SettingsDtoSchema,
 } from './dtos';
-import type { CostBreakdown } from './domain';
+import { CONTACT_LEAD_WARMTH_TIERS, SUBJECT_WARMTH_TIERS } from './enums';
+import type { CostBreakdown, WarmthInput, WarmthResult } from './domain';
 import type { LinkRow } from './dtos';
 
 const ID = '01940000-0000-7000-8000-000000000001';
@@ -230,7 +232,7 @@ describe('incomplete', () => {
     source_bucket_key: 'newsletter',
     source_bucket_label: 'Newsletter',
     attribution_label: 'Last touch',
-    warmth_tier: 'warm',
+    warmth_tier: 'stalled_deep',
   };
   const page = (item: object) =>
     IncompleteBrowserPageDtoSchema.safeParse({
@@ -258,7 +260,20 @@ describe('incomplete', () => {
   it('represents Unattributed people without inventing a bucket', () => {
     const residual = { source_bucket_label: null, attribution_label: 'Unattributed' };
     expect(page({ ...browserItem, ...residual, source_bucket_key: null })).toBe(true);
-    expect(page({ ...browserItem, ...residual, source_bucket_key: 'unattributed' })).toBe(false);
+    for (const source_bucket_key of [...BANNED_SOURCE_BUCKET_KEYS, 'Unattributed', 'unregistered-link', 'SITE-Origin_Unknown', 'site-origin-unknown', ' direct ']) {
+      expect(page({ ...browserItem, ...residual, source_bucket_key }), source_bucket_key).toBe(false);
+    }
+    expect(page({ ...browserItem, source_bucket_key: 'direct-mail' })).toBe(true);
+  });
+
+  it('accepts subject warmth tiers only, never those of a contact lead', () => {
+    // Spelled out because the slugs are frozen (V3 §7.3).
+    expect(SUBJECT_WARMTH_TIERS).toEqual(['terminal', 'stalled_deep', 'stalled_early', 'active_deep', 'active_early', 'account_only']);
+    expect(CONTACT_LEAD_WARMTH_TIERS).toEqual(['unsubscribed_suppressed', 'warm', 'cool_dormant', 'cold', 'unobservable']);
+    expectTypeOf<WarmthResult['tier']>().toEqualTypeOf<(typeof SUBJECT_WARMTH_TIERS)[number] | (typeof CONTACT_LEAD_WARMTH_TIERS)[number]>();
+    expectTypeOf<WarmthInput['cookie_tracking_enabled']>().toEqualTypeOf<boolean>();
+    for (const warmth_tier of [...SUBJECT_WARMTH_TIERS, null]) expect(page({ ...browserItem, warmth_tier }), String(warmth_tier)).toBe(true);
+    for (const warmth_tier of [...CONTACT_LEAD_WARMTH_TIERS, 'hot', '']) expect(page({ ...browserItem, warmth_tier }), warmth_tier).toBe(false);
   });
 
   it('applies the default limit and rejects subject and source filters', () => {
