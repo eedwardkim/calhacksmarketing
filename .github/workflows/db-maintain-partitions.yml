@@ -1,0 +1,38 @@
+# Keeps 12 future months of event partitions and applies event retention (V3 §5.4).
+# Operator guide: docs/deploy/partition-maintenance.md
+name: db-maintain-partitions
+
+on:
+  schedule:
+    - cron: "0 3 1 * *"
+  workflow_dispatch:
+    inputs:
+      drain_default:
+        description: Move rows out of the default partitions first. Such a run drops nothing.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-maintain-partitions
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    # Before production exists a schedule has nothing to maintain. A manual run always executes.
+    if: github.event_name == 'workflow_dispatch' || vars.PARTITION_MAINTENANCE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: db-maintenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Maintain partitions
+        env:
+          MIGRATOR_DATABASE_URL: ${{ secrets.MIGRATOR_DATABASE_URL }}
+          PGSSLROOTCERT: system # the URL carries sslmode=verify-full
+          DRAIN: ${{ inputs.drain_default && '--drain' || '' }}
+        run: bash .github/workflows/scripts/maintain-partitions.sh ${DRAIN:+"$DRAIN"}

@@ -1,0 +1,183 @@
+# Promotion gates G0 to G5 (V3 §11). The job "ci" is the only required status check.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, integration]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  g0-hygiene:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/verify/check-secrets.sh
+      - run: bash scripts/verify/check-no-pii.sh
+      - run: bash scripts/verify/check-core-purity.sh
+      - uses: ./.github/workflows/actions/setup-workspace
+      - run: pnpm typecheck
+      - run: pnpm lint
+
+  infra:
+    needs: g0-hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Workflows and shell scripts
+        run: |
+          python3 -c "import yaml,glob; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/**/*.yml', recursive=True)]"
+          shellcheck .github/workflows/scripts/*.sh infra/docker/pg-init/*.sh
+      - name: Bicep
+        run: |
+          bicep lint infra/bicep/main.bicep
+          bicep build infra/bicep/main.bicep --stdout >/dev/null
+      - name: Build both images and start the Compose stack
+        run: |
+          node infra/docker/local-env.mjs >"$RUNNER_TEMP/local.env"
+          docker compose --env-file "$RUNNER_TEMP/local.env" -f infra/docker/compose.yml up -d --build --wait --quiet-pull web
+          curl -fsS http://127.0.0.1:3000/api/health
+      - name: Image contents
+        run: bash .github/workflows/scripts/check-image.sh waggle-web waggle-migrate
+      - name: Logs
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/local.env" -f infra/docker/compose.yml logs --tail 100
+
+  # Runs every unit test, so a new package is covered without touching this file. G3 and G4 repeat their
+  # own few seconds of it as separate signals and add what needs more than Node.
+  g1-logic:
+    needs: g0-hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - name: Unit tests, golden vectors and fast-check with 200 cases per property
+        run: pnpm test:unit
+
+  g2-database:
+    needs: g1-logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: waggle
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d waggle" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - run: bash .github/workflows/scripts/setup-postgres.sh
+      - name: Migrations as the unprivileged migrator
+        run: pnpm db:migrate
+      # packages/db/src/schema.db.test.ts asserts the attributes of the four roles and the eight resolvers.
+      - run: pnpm test:db
+      - run: bash .github/workflows/scripts/maintain-partitions.test.sh
+
+  g3-edge:
+    needs: g1-logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - run: pnpm exec vitest run --project unit apps/edge/ packages/edge-client/
+
+  g4-qr-accessibility:
+    needs: g1-logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: waggle
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d waggle" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - name: QR round trip and WCAG 2.2 AA token contrast
+        run: pnpm exec vitest run --project unit packages/qr/ packages/ui/
+      # The browser suite starts to run when L5 adds its configuration.
+      - name: Database for the browser tests
+        if: hashFiles('apps/web/playwright.config.ts') != ''
+        run: bash .github/workflows/scripts/setup-postgres.sh
+      - name: Browser and axe tests
+        if: hashFiles('apps/web/playwright.config.ts') != ''
+        run: |
+          pnpm db:migrate
+          pnpm build
+          pnpm --filter @waggle/web exec playwright install --with-deps chromium
+          pnpm --filter @waggle/web exec playwright test
+
+  g5-skeleton:
+    needs: [g2-database, g3-edge, g4-qr-accessibility]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: waggle
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d waggle" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - run: bash .github/workflows/scripts/setup-postgres.sh
+      - run: pnpm build
+      - name: Walking skeleton for org_hive_demo and org_non_hive on the production build
+        run: pnpm verify:skeleton
+        env:
+          SKELETON_WEB_MODE: start
+
+  ci:
+    if: always()
+    needs: [g0-hygiene, infra, g1-logic, g2-database, g3-edge, g4-qr-accessibility, g5-skeleton]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every gate must have succeeded, and a skipped gate has not
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [[ "$RESULTS" =~ ^success(\ success)*$ ]]

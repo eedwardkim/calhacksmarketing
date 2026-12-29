@@ -84,7 +84,11 @@ CODE_FILES=(--exclude='*.ts' --exclude='*.tsx' --exclude='*.js' --exclude='*.jsx
   --exclude='*.sql' --exclude='*.sh' --exclude='*.css' --exclude='*.bicep' --exclude='*.py')
 
 scan real-hostname '(?i)(?<![a-z0-9])[a-z][a-z0-9+.-]*://(?:[^\s/@"'\''`]*@)?(?:[^\s/@"'\''`]*[^\w\s/@"'\''`-]\.)?'"$HOST_START$ANY_TLD$HOST_END" "$LOCK_AND_DOCS"
-scan real-hostname "(?i)${QUOTE}(?://|\\*\\.)?${HOST_START}${QUOTED_TLD}\\.?(?::[0-9]+)?(?:[/?#][^\"'\`]*)?${QUOTE}" "$LOCK_AND_DOCS"
+# ARM/Bicep resource type strings are not hostnames; skip only canonical resource-type tokens in *.bicep Rule 2.
+BICEP_MICROSOFT_APP_SKIP="^[ \\t]*resource[ \\t]+[A-Za-z_][A-Za-z0-9_]*[ \\t]+'(?-i:Microsoft\\.App)/[A-Za-z][A-Za-z0-9]*(?:/[A-Za-z][A-Za-z0-9]*)*@20\\d\\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\\d|3[01])(?:-preview)?'(?=[ \\t]+(?:existing[ \\t]+)?=)(*SKIP)(*FAIL)"
+RULE2_REAL_HOSTNAME="${QUOTE}(?://|\\*\\.)?${HOST_START}${QUOTED_TLD}\\.?(?::[0-9]+)?(?:[/?#][^\"'\`]*)?${QUOTE}"
+scan real-hostname "(?i)${RULE2_REAL_HOSTNAME}" "$LOCK_AND_DOCS" --exclude='*.bicep'
+scan real-hostname "(?im)${BICEP_MICROSOFT_APP_SKIP}|${RULE2_REAL_HOSTNAME}" "$LOCK_AND_DOCS" --include='*.bicep'
 scan real-hostname "(?i)(?:host|hostname|domain|origin|url|endpoint)${QUOTE}?\\s*[:=]\\s*${QUOTE}${HOST_START}${ANY_TLD}(?::[0-9]+)?(?:/[^\"'\`]*)?${QUOTE}" "$LOCK_AND_DOCS"
 # Unquoted: .com/.edu/.gov/.mil are never property names; the wider list is safe outside code only.
 scan real-hostname "(?i)${HOST_START}(?:com|edu|gov|mil)${HOST_END}" "$LOCK_AND_DOCS"

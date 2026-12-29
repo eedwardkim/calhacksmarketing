@@ -1,6 +1,25 @@
-# Local development database only (V3 §10). Every password comes from the caller's environment and
-# has no default; ./pg-init/00-roles.sh creates the four roles (V3 §5.1).
+# The whole local stack (V3 §10); never a deployment descriptor. The four database passwords come from the
+# caller's environment, have no default and must be URL-safe. local-env.mjs prints throwaway values for
+# them and for the application secrets. Application variables are passed by name only: one that is unset
+# stays unset, and the app's own validation then refuses to serve (V3 §9.5).
 name: waggle
+
+x-worker-image: &worker-image
+  context: ../..
+  target: worker
+
+# Granted to both runtimes by V3 §9.5. Never add a worker-only secret here.
+x-shared-environment: &shared-environment
+  VAULT_WRAP_PUBLIC_KEY_B64:
+  VAULT_WRAP_PUBLIC_KID:
+  MESSAGE_HASH_KEY_B64:
+  ERASURE_LEDGER_KEYS_JSON:
+  ERASURE_LEDGER_BACKEND:
+  ERASURE_LEDGER_AUTH_MODE:
+  ERASURE_LEDGER_BUCKET:
+  ERASURE_LEDGER_ENDPOINT:
+  ERASURE_LEDGER_CONTAINER:
+  ERASURE_LEDGER_ACCOUNT_URL:
 
 services:
   postgres:
@@ -24,6 +43,86 @@ services:
       timeout: 3s
       retries: 30
       start_period: 10s
+
+  migrate:
+    build: *worker-image
+    command: ["node", "--import", "tsx", "../../packages/db/src/cli/migrate.ts"]
+    environment:
+      MIGRATOR_DATABASE_URL: postgres://migrator:${MIGRATOR_DB_PASSWORD}@postgres:5432/waggle
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ../..
+      target: web
+    environment:
+      <<: *shared-environment
+      DATABASE_URL: postgres://app_web:${APP_WEB_DB_PASSWORD}@postgres:5432/waggle
+      BETTER_AUTH_SECRET:
+      BETTER_AUTH_URL:
+      GOOGLE_CLIENT_ID:
+      GOOGLE_CLIENT_SECRET:
+      INGEST_HMAC_KEYS_JSON:
+      REGISTRY_SIGNING_KID:
+      REGISTRY_SIGNING_PRIVATE_KEY_B64:
+      CLICK_REF_EDGE_KEYS_JSON:
+      CLICK_REF_ORIGIN_KEYS_JSON:
+      EDGE_INGEST_BEARER_TOKEN:
+      EDGE_INGEST_HMAC_SECRET:
+      CLOUDFLARE_ACCOUNT_ID:
+      CLOUDFLARE_API_TOKEN:
+      CLOUDFLARE_KV_NAMESPACE_ID:
+      INCOMPLETE_ORIGIN_URL:
+      INCOMPLETE_SERVICE_TOKEN:
+      INCOMPLETE_ASSERTION_KID:
+      INCOMPLETE_ASSERTION_PRIVATE_KEY_B64:
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # One pass over the job queue, then exit. A profile keeps it out of `up` until L6 adds apps/worker/src/main.ts.
+  worker:
+    profiles: [worker]
+    build: *worker-image
+    environment:
+      <<: *shared-environment
+      WORKER_DATABASE_URL: postgres://app_worker:${APP_WORKER_DB_PASSWORD}@postgres:5432/waggle
+      VAULT_WRAP_PRIVATE_KEYS_JSON:
+      ERASURE_LEDGER_ACCESS_KEY_ID:
+      ERASURE_LEDGER_SECRET_ACCESS_KEY:
+      R2_DLQ_BUCKET:
+      R2_DLQ_ENDPOINT:
+      R2_DLQ_PREFIX:
+      R2_DLQ_ACCESS_KEY_ID:
+      R2_DLQ_SECRET_ACCESS_KEY:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  # Workers runtime without a Cloudflare login or remote bindings. The origin simulators join this profile
+  # when L4 provides an entry point in packages/simulator.
+  edge:
+    profiles: [simulators]
+    build:
+      context: ../..
+      target: edge-dev
+    init: true
+    ports:
+      - "127.0.0.1:${EDGE_PORT:-8787}:8787"
 
 volumes:
   pg-data:
