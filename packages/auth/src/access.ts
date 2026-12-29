@@ -46,6 +46,13 @@ export async function loadAccess(trx: TenantTx, orgId: string, userId: string, p
   };
 }
 
+/** Whether the user holds a role on any program of the organization, not only on the one an access check names. */
+export async function hasProgramGrant(trx: TenantTx, orgId: string, userId: string): Promise<boolean> {
+  const grant = await trx
+    .selectFrom('program_role_grant').select('user_id').where('org_id', '=', orgId).where('user_id', '=', userId).limit(1).executeTakeFirst();
+  return grant !== undefined;
+}
+
 export type OutreachDenial =
   | 'not_available'
   | 'no_role'

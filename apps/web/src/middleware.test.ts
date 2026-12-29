@@ -1,3 +1,4 @@
+import { ApiErrorDtoSchema } from '@waggle/contracts/dtos';
 import { NextRequest } from 'next/server';
 import { describe, expect, it } from 'vitest';
 import { config, middleware } from './middleware';
@@ -19,8 +20,33 @@ describe('next= in the raw query', () => {
     expect(response.headers.get('referrer-policy')).toBe('no-referrer');
   });
 
-  it('never redirects a POST, which would lose its body', () => {
-    expect(run('/x?next=%2F%2Fevil.example.invalid', { method: 'POST' }).status).toBe(200);
+  const UNSAFE = ['next=%2F%2Fevil.example.invalid', 'next=%2Fa&next=%2Fb', 'n%65xt=https%3A%2F%2Fevil.example.invalid', 'next'];
+
+  describe.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])('on %s', (method) => {
+    it.each(UNSAFE)('refuses %s without redirecting or repeating it', async (query) => {
+      const response = run(`/x?tab=1&${query}`, { method });
+      expect(response.status).toBe(400);
+      expect(Object.fromEntries(response.headers)).toMatchObject({
+        'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store',
+      });
+      expect(response.headers.get('location')).toBeNull();
+      expect(response.headers.get('x-middleware-next')).toBeNull(); // no handler runs
+      const body = ApiErrorDtoSchema.parse(await response.json());
+      expect(body).toEqual({ error: { code: 'invalid_next_param', message: 'Invalid redirect target.', request_id: null } });
+    });
+
+    it.each(['/x?next=%2Fprograms%2F1', '/x?tab=1', '/x'])('lets %s through', (path) => {
+      const response = run(path, { method });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-middleware-next')).toBe('1');
+    });
+  });
+
+  it.each(['GET', 'HEAD'])('strips instead of refusing on %s', (method) => {
+    for (const query of UNSAFE) {
+      const response = run(`/x?tab=1&${query}`, { method });
+      expect([response.status, response.headers.get('location')]).toEqual([302, `${BASE}/x?tab=1`]);
+    }
   });
 });
 

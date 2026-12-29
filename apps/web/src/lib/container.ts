@@ -1,6 +1,6 @@
 import { createAttributionEnginePort } from '@waggle/attribution';
 import { createAuthGuardPort, createRateLimitPort } from '@waggle/auth';
-import { type ConnectorRegistry, createConnectorRegistry } from '@waggle/connector-sdk';
+import { type ConnectorRegistry, createConnectorRegistry, webhookGenericConnector } from '@waggle/connector-sdk';
 import { hiveConnector } from '@waggle/connectors-hive';
 import type {
   AttributionEnginePort, AuthGuardPort, EdgePublisherPort, ErasureLedgerPort, IngestPipelinePort, MetricsEnginePort,
@@ -39,7 +39,8 @@ export interface WebContainer {
 let cached: WebContainer | undefined;
 
 /**
- * Composition root. Lanes replace the factory inside their own package; this file does not change.
+ * Composition root. Lanes replace the factory inside their own package. The one list that grows here is
+ * `connectors`: the integration owner appends every newly installed conversion connector to it.
  * A port whose lane has not landed throws PortNotImplementedError on first use, not at boot.
  */
 export function getContainer(): WebContainer {
@@ -49,7 +50,7 @@ export function getContainer(): WebContainer {
   const erasureLedger = createErasureLedgerPort({ env });
   cached = {
     db,
-    connectors: createConnectorRegistry([hiveConnector]),
+    connectors: createConnectorRegistry([webhookGenericConnector, hiveConnector]),
     authGuard: createAuthGuardPort({ db, env }),
     rateLimit: createRateLimitPort({ db }),
     vault: createVaultPort({ env }),

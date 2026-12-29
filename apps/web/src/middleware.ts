@@ -18,7 +18,14 @@ export function middleware(request: NextRequest): NextResponse {
 
   // Checked for prefetches as well: a browser may later show a prefetched page as the real navigation.
   const safeSearch = dropUnsafeNext(search);
-  if (safeSearch !== search && (request.method === 'GET' || request.method === 'HEAD')) {
+  if (safeSearch !== search) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      // A redirect would lose or replay the body, and passing it on would leave the check to every handler.
+      return withHeaders(
+        NextResponse.json({ error: { code: 'invalid_next_param', message: 'Invalid redirect target.', request_id: null } }, { status: 400 }),
+        true,
+      );
+    }
     const url = request.nextUrl.clone();
     url.search = safeSearch;
     return withHeaders(NextResponse.redirect(url, 302), true);

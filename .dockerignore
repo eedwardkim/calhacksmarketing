@@ -30,3 +30,6 @@
 **/fixtures
 **/__fixtures__
 packages/*/src/testing
+# Test support of the route handlers. next build would type-check it and miss the files excluded above.
+apps/web/src/**/testing.ts
+apps/web/src/**/route-harness.ts

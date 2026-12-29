@@ -168,15 +168,16 @@ export const TouchBoundPayloadSchema = z
   .refine(refOrUtmPresent, REF_REQUIRES_UTM);
 export type TouchBoundPayload = z.infer<typeof TouchBoundPayloadSchema>;
 
-/** Synthesizes a touch, so it follows the same null-ref rule as touch.bound. Organic entries send null. */
-export const InlineRefSchema = z
-  .strictObject({
-    ref: RefTextSchema.nullable(),
-    via: RefTextSchema.nullable().optional(),
-    utm: UtmSchema.nullable().optional(),
-    arrived_at: Iso8601Schema.nullable().optional(),
-  })
-  .refine(refOrUtmPresent, REF_REQUIRES_UTM);
+/**
+ * May be empty, unlike touch.bound: without a ref and a non-empty utm the pipeline synthesizes no touch,
+ * but the conversion that carries it still counts (V3 §4.1 #3).
+ */
+export const InlineRefSchema = z.strictObject({
+  ref: RefTextSchema.nullable(),
+  via: RefTextSchema.nullable().optional(),
+  utm: UtmSchema.nullable().optional(),
+  arrived_at: Iso8601Schema.nullable().optional(),
+});
 export type InlineRef = z.infer<typeof InlineRefSchema>;
 
 export const StageEnteredPayloadSchema = z

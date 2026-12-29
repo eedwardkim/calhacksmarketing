@@ -1,5 +1,5 @@
 import { createApiKey } from '@waggle/auth';
-import { DISABLED_MANIFEST } from '@waggle/connector-sdk';
+import { createConnectorRegistry, defineConnector, DISABLED_MANIFEST } from '@waggle/connector-sdk';
 import { SENDGRID_CONNECTOR_TYPE } from '@waggle/connectors-sendgrid';
 import { type ConnectionSettings, ConnectionSettingsSchema } from '@waggle/contracts/dtos';
 import type { WrappedSecretEnvelope } from '@waggle/contracts';
@@ -130,6 +130,116 @@ describe('capabilities', () => {
     expect(code(await patch(id, { status: 'active' }))).toBe('409 invalid_capability_manifest');
     expect(code(await patch(id, { status: 'disabled' }))).toBe('200 ok');
     expect((await patch(id, { status: 'active', capability_manifest: DISABLED_MANIFEST })).body).toMatchObject({ status: 'active', last_error_class: null });
+  });
+});
+
+describe('capabilities of a registered connector', () => {
+  const FORBIDDEN = '422 capability_widening_forbidden';
+  const REGISTERED = {
+    ...structuredClone(DISABLED_MANIFEST), supports_arrival_logging: true, supports_opt_out: true, supports_erasure_webhook: true,
+    audience_age_policy: 'mixed_or_unknown' as const, data_provenance_class: 'origin_measured' as const,
+    required_retention_rules: [{ object_class: 'subject_linkage', anchor: 'program_end_plus_24m' as const }],
+  };
+  const NARROWED = { ...REGISTERED, supports_opt_out: false, audience_age_policy: 'under_18_forced_m0' };
+  const WIDENED: [string, Record<string, unknown>][] = [
+    ['switches a capability on', { supports_repeat_conversions: true }],
+    ['switches one on and another off', { supports_multi_touch: true, supports_opt_out: false }],
+    ['loosens the age policy', { audience_age_policy: 'adult_18_plus' }],
+    ['changes the provenance class', { data_provenance_class: 'first_party' }],
+    ['claims a provider-only provenance class', { data_provenance_class: 'linkedin_api' }],
+    ['clears the retention rules', { required_retention_rules: [] }],
+    ['alters a retention rule', { required_retention_rules: [{ object_class: 'subject_linkage', max_age_days: 3650 }] }],
+  ];
+
+  let previous: RouteHarness['deps']['connectors'];
+  let program_id: string;
+  beforeAll(async () => {
+    previous = h.deps.connectors;
+    h.deps.connectors = createConnectorRegistry([defineConnector({ connectorType: 'synthetic-origin', manifest: REGISTERED })]);
+    program_id = await newProgram();
+  });
+  afterAll(() => { h.deps.connectors = previous; });
+
+  const origin = (body: Record<string, unknown> = {}) => ({ connector_type: 'synthetic-origin', program_id, ...body });
+  const storedOf = async (id: string) =>
+    (await sqlAs(h.a.orgId, 'select program_id, display_name, status, capability_manifest_json as manifest from connection where id = $1', [id]))[0];
+  const totals = async () =>
+    (await sqlAs(h.a.orgId, 'select (select count(*)::int from connection) as connections, (select count(*)::int from connection_secret) as secrets, (select count(*)::int from audit_log) as entries'))[0];
+  /** A row from before the limit existed. */
+  async function legacy(manifest: unknown, status = 'pending'): Promise<string> {
+    const id = uuidv7();
+    await sqlAs(h.a.orgId, `insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, 'synthetic-origin', 'Old', $4, $5)`,
+      [h.a.orgId, id, program_id, JSON.stringify(manifest), status]);
+    return id;
+  }
+
+  it('are the default on create', async () => {
+    const { id, capability_manifest } = await created(origin());
+    expect(capability_manifest).toEqual(REGISTERED);
+    expect((await storedOf(id)).manifest).toEqual(REGISTERED);
+  });
+
+  it.each(WIDENED)('refuse a manifest that %s, on create and on update, and write nothing', async (_name, change) => {
+    const { id } = await created(origin());
+    const before = [await storedOf(id), await totals()];
+    const capability_manifest = { ...REGISTERED, ...change };
+    const refused = await create(origin({ capability_manifest, secrets: [{ secret_name: 'k', value: canary() }] }));
+    expect(code(refused)).toBe(FORBIDDEN);
+    expect(code(await patch(id, { capability_manifest }))).toBe(FORBIDDEN);
+    expect(code(await patch(id, { capability_manifest, status: 'disabled' }))).toBe(FORBIDDEN);
+    expect([await storedOf(id), await totals()]).toEqual(before);
+    for (const field of Object.keys(change)) expect(JSON.stringify(refused.body)).not.toContain(field);
+  });
+
+  it('can be given up on create and on update, and taken back up to the declaration', async () => {
+    expect((await created(origin({ capability_manifest: NARROWED }))).capability_manifest).toEqual(NARROWED);
+    const { id } = await created(origin());
+    for (const capability_manifest of [NARROWED, REGISTERED]) {
+      expect(code(await patch(id, { capability_manifest }))).toBe('200 ok');
+      expect((await storedOf(id)).manifest).toEqual(capability_manifest);
+    }
+  });
+
+  it('still have to fit the program', async () => {
+    const blind = await newProgram();
+    await addStage(blind, { blind: true });
+    expect(code(await create(origin({ program_id: blind })))).toBe('409 decision_blindness_unsupported');
+    expect(code(await create(origin({ program_id: null, capability_manifest: NARROWED })))).toBe('422 program_required');
+  });
+
+  it('keep an older connection with a wider manifest from being used until it is repaired', async () => {
+    const wide = { ...REGISTERED, supports_repeat_conversions: true, required_retention_rules: [] };
+    const elsewhere = await newProgram();
+    for (const repaired of [REGISTERED, NARROWED]) {
+      const id = await legacy(wide);
+      const before = [await storedOf(id), await totals()];
+      for (const body of [{ status: 'active' }, { program_id: elsewhere }, { program_id: elsewhere, status: 'disabled' }, { display_name: 'New' }]) {
+        expect(code(await patch(id, body)), JSON.stringify(body)).toBe(FORBIDDEN);
+      }
+      expect([await storedOf(id), await totals()]).toEqual(before);
+
+      expect(code(await patch(id, { status: 'disabled' }))).toBe('200 ok');
+      expect(code(await patch(id, { status: 'active' }))).toBe(FORBIDDEN);
+      expect(code(await patch(id, { status: 'active', program_id: elsewhere, capability_manifest: repaired }))).toBe('200 ok');
+      expect(await storedOf(id)).toMatchObject({ status: 'active', program_id: elsewhere, manifest: repaired });
+      expect(code(await patch(id, { display_name: 'New' }))).toBe('200 ok');
+    }
+  });
+
+  it('repair a damaged manifest, but not with a wider one', async () => {
+    const id = await legacy({ supports_opt_out: 'yes' }, 'active');
+    expect(code(await patch(id, { status: 'active' }))).toBe('409 invalid_capability_manifest');
+    expect(code(await patch(id, { status: 'disabled' }))).toBe('200 ok');
+    expect(code(await patch(id, { status: 'active', capability_manifest: { ...REGISTERED, supports_edge_wrap: true } }))).toBe(FORBIDDEN);
+    expect(code(await patch(id, { status: 'active', capability_manifest: REGISTERED }))).toBe('200 ok');
+    expect(await storedOf(id)).toMatchObject({ status: 'active', manifest: REGISTERED });
+  });
+
+  it('do not limit a type the registry does not know', async () => {
+    const free = { ...REGISTERED, supports_repeat_conversions: true, audience_age_policy: 'adult_18_plus', data_provenance_class: 'first_party', required_retention_rules: [] };
+    const { id, capability_manifest } = await created({ program_id, capability_manifest: free });
+    expect(capability_manifest).toEqual(free);
+    expect(code(await patch(id, { capability_manifest: { ...free, supports_edge_wrap: true } }))).toBe('200 ok');
   });
 });
 

@@ -79,6 +79,7 @@ export async function listAudit(db: Kysely<Database>, query: AuditQuery): Promis
         // As text: a JavaScript Date drops the microseconds, and the cursor would then skip or repeat entries.
         sql<string>`to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as('created_at'),
       ])
+      .where('org_id', '=', query.orgId)
       .orderBy('audit_log.created_at', 'desc')
       .orderBy('id', 'desc')
       .limit(query.limit + 1);

@@ -161,6 +161,62 @@ describe('requireRole', () => {
   });
 });
 
+describe('denials of someone without a role in the organization', () => {
+  /** What the user left behind in the tables of one tenant. */
+  const traces = (tenant: SeededTenant) => inTenant(h.migrator, tenant.orgId, async () => {
+    const { rows: [counts] } = await h.migrator.query<{ audit: number; limits: number }>(
+      `select (select count(*)::int from audit_log where actor_user_id = $1) as audit,
+              (select count(*)::int from rate_limit_bucket where bucket_key = $2) as limits`, [userId, `audit-denial:${userId}`]);
+    return counts;
+  });
+  const role = (ctx: { programId?: string } = {}) => outcome(guard.requireRole({ userId, orgId: h.a.orgId, ...ctx }, ['owner']));
+
+  it('leave no trace in its tables, not even for a member of another tenant', async () => {
+    const attempts = [() => role(), () => role({ programId: h.a.programId }), () => role({ programId: h.b.programId }), () => pii(), () => pii(true)];
+    for (const roles of [{}, { member: 'owner' as const, grant: exporter }]) {
+      await h.setRoles(h.b, userId, roles);
+      for (const attempt of attempts) expect(await attempt()).toBe(DENIED);
+      expect(await traces(h.a)).toEqual({ audit: 0, limits: 0 });
+    }
+  });
+
+  it('are refused in the same words as an organization that does not exist', async () => {
+    const refusal = (orgId: string) => guard.requireRole({ userId, orgId }, ['owner']).then(() => null, (error: AuthGuardError) => [error.status, error.code, error.message]);
+    expect(await refusal(h.a.orgId)).toEqual([403, 'forbidden', expect.any(String)]);
+    expect(await refusal(h.a.orgId)).toEqual(await refusal(uuidv7()));
+  });
+
+  it('are recorded for a grant on one program, on the organization and on its other programs', async () => {
+    const sibling = uuidv7();
+    await inTenant(h.migrator, h.a.orgId, () => h.migrator.query(
+      `insert into program (org_id, id, slug, name, timezone, currency, audience_age_policy) values ($1, $2, $3, 'Sibling', 'UTC', 'USD', 'adult_18_plus')`,
+      [h.a.orgId, sibling, `p-${sibling}`]));
+    await h.setRoles(h.a, userId, { grant: 'analyst' });
+    expect(await role()).toBe(DENIED);
+    expect(await role({ programId: sibling })).toBe(DENIED);
+    expect(await outcome(guard.assertOutreachAllowed({ userId, orgId: h.a.orgId, programId: sibling }))).toBe(DENIED);
+    const entries = (await h.auditOf(h.a)).filter((row) => row.actor_user_id === userId).map((row) => [row.action, row.target_type, row.target_id, row.reason]);
+    expect(entries).toEqual([
+      ['role.denied', 'organization', h.a.orgId, 'insufficient_role'],
+      ['role.denied', 'program', sibling, 'insufficient_role'],
+      ['incomplete.access_denied', 'program', sibling, 'no_role'],
+    ]);
+    expect((await traces(h.a))?.limits).toBeGreaterThan(0);
+  });
+
+  it('are recorded for a program grant in a suspended organization', async () => {
+    await h.setRoles(h.b, userId, { grant: 'admin' });
+    const setStatus = (status: string) => inTenant(h.migrator, h.b.orgId, () => h.migrator.query('update organization set status = $1', [status]));
+    await setStatus('suspended');
+    try {
+      expect(await outcome(guard.requireRole({ userId, orgId: h.b.orgId }, ['admin']))).toBe(DENIED);
+    } finally {
+      await setStatus('active');
+    }
+    expect(await traces(h.b)).toEqual({ audit: 1, limits: 1 });
+  });
+});
+
 describe('0010 mutex hardening', () => {
   let one: pg.Client;
   let two: pg.Client;

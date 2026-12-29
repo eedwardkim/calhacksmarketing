@@ -11,6 +11,7 @@ import { getWebEnv } from '../../../../lib/env';
 import { ApiError } from '../../../../lib/errors';
 import { enforceRateLimit, type OrgCall, type OrgRouteDeps, orgRouteDeps, parseId, readJson, respond } from '../roles/_lib/org-request';
 import { changedManifestKeys, configKeyChanges, recordConnectionChange } from './audit-trail';
+import { assertWithinRegistered } from './capability-ceiling';
 import { assertConfigAllowed, ConfigPatchSchema, mergeConfig, systemResolver } from './config';
 import { assertProgramFit, loadConnection, loadConnections, lockConnection, type SecretSealer, writeSecret } from './store';
 
@@ -37,7 +38,7 @@ const CreateBodySchema = z.strictObject({
   program_id: UuidSchema.toLowerCase().nullable().default(null),
   connector_type: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
   display_name: DisplayNameSchema,
-  /** Defaults to what the connector type declares, or to no capabilities for a type this build does not know. */
+  /** Defaults to what the connector type declares, which is also the limit, or to no capabilities for a type this build does not know. */
   capability_manifest: ConnectorCapabilityManifestSchema.optional(),
   config: ConfigPatchSchema.default({}),
   secrets: z.array(SecretBodySchema).max(10).default([])
@@ -74,6 +75,7 @@ export async function postConnection({ req, orgId, userId, assertFreshSignIn }: 
   const body = await readJson(req, CreateBodySchema);
   const { connector_type, program_id } = body;
   const manifest = body.capability_manifest ?? deps.connectors.lookup(connector_type) ?? DISABLED_MANIFEST;
+  assertWithinRegistered(deps.connectors, connector_type, manifest);
   const config = mergeConfig({}, body.config);
   await assertConfigAllowed(connector_type, config, deps.resolveHost); // before the transaction: DNS must not hold a connection
 
@@ -116,6 +118,8 @@ export async function patchConnection({ req, params, orgId, userId, assertFreshS
       if (!stored.valid && !capability_manifest) {
         throw new ApiError(409, 'invalid_capability_manifest', 'The capabilities of this connection are damaged. Set them again first.');
       }
+      // The stored manifest as well: one that claims too much has to be repaired before the connection is used.
+      assertWithinRegistered(deps.connectors, current.connector_type, manifest);
       const programId = columns.program_id === undefined ? current.program_id : columns.program_id;
       await assertProgramFit(trx, orgId, { programId, connectorType: current.connector_type, manifest });
     }

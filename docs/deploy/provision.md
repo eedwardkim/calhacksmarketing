@@ -60,13 +60,20 @@ set -a; . "$HOME/.waggle-production.env"; set +a
 
 ## 3. Images and first deployment
 
+Build from a clean checkout of the commit you release:
+
 ```bash
-tag="$(git rev-parse --short=12 HEAD)"
+sha="$(git rev-parse HEAD)"
+tag="${sha:0:12}"
 for target in web worker; do
-  docker build --platform linux/amd64 --target "$target" -t "ghcr.io/<owner>/waggle-$target:$tag" .
-  docker push "ghcr.io/<owner>/waggle-$target:$tag"
+  image="ghcr.io/<owner>/waggle-$target:$tag"
+  docker build --platform linux/amd64 --target "$target" --build-arg GIT_SHA="$sha" -t "$image" .
+  [ "$(docker run --rm --entrypoint printenv "$image" GIT_SHA)" = "$sha" ] || { echo "$image has no commit id"; break; }
+  docker push "$image"
 done
 ```
+
+`--build-arg GIT_SHA=<full-commit-sha>` is required for every image you publish. Each attribution run stores it as `code_sha`, so that a result can be traced to the code that produced it. Without it the image still runs, but records `unknown`, and that cannot be corrected later. It is not a secret and not a variable of step 2: it is part of the image. Local Compose builds leave it empty.
 
 Set both packages to private. A package can be public even though nobody chose that. **Check** it after the first push.
 

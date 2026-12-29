@@ -24,6 +24,32 @@ export function defineConnector(definition: ConnectorDefinition): ConnectorDefin
   });
 }
 
+/**
+ * Any origin that reports conversions by webhook or CSV upload. For a new connection this is the default,
+ * and the most it can be granted. At runtime connection.capability_manifest_json decides, not this.
+ */
+export const webhookGenericConnector = defineConnector({
+  connectorType: 'webhook-generic',
+  manifest: {
+    supports_arrival_logging: false,
+    supports_edge_wrap: true,
+    supports_first_party_cookie: false,
+    supports_login_state_carry: false,
+    supports_multi_touch: false,
+    supports_stage_progress: false,
+    supports_incomplete_pii_lookup: false,
+    supports_origin_reminders: false,
+    supports_self_report: false,
+    supports_decision_blindness: false,
+    supports_opt_out: false,
+    supports_erasure_webhook: false,
+    supports_repeat_conversions: true,
+    audience_age_policy: 'adult_18_plus',
+    data_provenance_class: 'client_supplied',
+    required_retention_rules: [], // client-supplied data has no fixed retention period (V3 §5.4)
+  },
+});
+
 export interface ConnectorRegistry {
   /** The manifest declared for a connector type, or undefined when none is registered. */
   lookup(connectorType: string): FrozenConnectorManifest | undefined;

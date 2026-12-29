@@ -1,7 +1,7 @@
 import { AuthGuardError, type AuthGuardPort, CLOCK_SKEW_MAX_S, type Role } from '@waggle/contracts';
 import { type Database, type TenantTx, withTenantTx } from '@waggle/db';
 import type { Kysely } from 'kysely';
-import { loadAccess, type OutreachDenial, outreachDenial, type ProgramAccess } from './access';
+import { hasProgramGrant, loadAccess, type OutreachDenial, outreachDenial, type ProgramAccess } from './access';
 import { recordAudit } from './audit';
 import { consumeRateLimit } from './rate-limit';
 import { getSessionAuth, type SessionAuthDeps } from './session';
@@ -87,6 +87,8 @@ async function recordDenial(
   metadata: Record<string, string[] | boolean>,
 ): Promise<void> {
   if (access.orgStatus === null) return; // no such organization, so there is no log to write to
+  // Anyone can sign in and name any organization. Someone without a role in it must not write to its tables.
+  if (access.rows.length === 0 && !(await hasProgramGrant(trx, ctx.orgId, ctx.userId))) return;
   const { allowed } = await consumeRateLimit(trx, ctx.orgId, `audit-denial:${ctx.userId}`, DENIALS_PER_MINUTE, 60);
   if (!allowed) return;
   await recordAudit(trx, {

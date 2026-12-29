@@ -1,5 +1,9 @@
-# Targets: `web` (long-running server) and `worker` (one-shot; also runs migrations). No build arguments
-# and no build secrets. `edge-dev` is the local Workers simulator of the Compose file and is never published.
+# Targets: `web` (long-running server) and `worker` (one-shot; also runs migrations). No build secrets.
+# `edge-dev` is the local Workers simulator of the Compose file and is never published.
+#
+# One optional build argument, which is public: GIT_SHA, the full commit id. Every release image needs it
+# (docs/deploy/provision.md), because attribution runs record it. Local builds leave it empty, which the app
+# reads as unset. Never default it to a placeholder: the app refuses to serve with one.
 
 FROM node:22-slim AS manifests
 WORKDIR /src
@@ -59,6 +63,8 @@ COPY --from=worker-deps /app/node_modules /app/node_modules
 COPY --from=worker-files /out/app /app
 COPY NOTICE /app/
 WORKDIR /app/apps/worker
+ARG GIT_SHA=""
+ENV GIT_SHA=${GIT_SHA}
 USER 1000:1000
 CMD ["node", "--import", "tsx", "src/main.ts"]
 
@@ -72,6 +78,8 @@ COPY --from=web-build /app/apps/web/package.json /app/apps/web/next.config.mjs .
 COPY --from=web-build /app/apps/web/public public
 COPY --from=web-build /app/apps/web/.next .next
 RUN install -d -o 1000 -g 1000 .next/cache
+ARG GIT_SHA=""
+ENV GIT_SHA=${GIT_SHA}
 USER 1000:1000
 EXPOSE 3000
 # Not `pnpm start`: that script unsets worker-only secrets, which would hide a leak from the app's own startup check.
