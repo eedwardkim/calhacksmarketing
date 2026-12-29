@@ -25,7 +25,8 @@ const ring = () => ({ active_kid: 2, keys: { '1': hmacKey(), '2': { ...hmacKey()
 
 const WEB_NAMES = [
   'DATABASE_URL', 'BETTER_AUTH_SECRET', 'BETTER_AUTH_URL', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET',
-  'VAULT_WRAP_PUBLIC_KEY_B64', 'INGEST_HMAC_KEYS_JSON', 'REGISTRY_SIGNING_KID', 'REGISTRY_SIGNING_PRIVATE_KEY_B64',
+  'VAULT_WRAP_PUBLIC_KEY_B64', 'VAULT_WRAP_PUBLIC_KID', 'INGEST_HMAC_KEYS_JSON', 'REGISTRY_SIGNING_KID',
+  'REGISTRY_SIGNING_PRIVATE_KEY_B64',
   'CLICK_REF_EDGE_KEYS_JSON', 'CLICK_REF_ORIGIN_KEYS_JSON', 'MESSAGE_HASH_KEY_B64', 'ERASURE_LEDGER_KEYS_JSON',
   'ERASURE_LEDGER_BACKEND', 'ERASURE_LEDGER_AUTH_MODE', 'ERASURE_LEDGER_CONTAINER', 'ERASURE_LEDGER_ACCOUNT_URL',
   'EDGE_INGEST_BEARER_TOKEN', 'EDGE_INGEST_HMAC_SECRET', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_API_TOKEN',
@@ -33,13 +34,16 @@ const WEB_NAMES = [
   'INCOMPLETE_ASSERTION_PRIVATE_KEY_B64',
 ];
 const WORKER_NAMES = [
-  'WORKER_DATABASE_URL', 'VAULT_WRAP_PUBLIC_KEY_B64', 'VAULT_WRAP_PRIVATE_KEYS_JSON', 'MESSAGE_HASH_KEY_B64',
+  'WORKER_DATABASE_URL', 'VAULT_WRAP_PUBLIC_KEY_B64', 'VAULT_WRAP_PUBLIC_KID', 'VAULT_WRAP_PRIVATE_KEYS_JSON', 'MESSAGE_HASH_KEY_B64',
   'ERASURE_LEDGER_KEYS_JSON', 'ERASURE_LEDGER_BACKEND', 'ERASURE_LEDGER_AUTH_MODE', 'ERASURE_LEDGER_CONTAINER',
   'ERASURE_LEDGER_ACCOUNT_URL', 'R2_DLQ_BUCKET', 'R2_DLQ_ENDPOINT', 'R2_DLQ_PREFIX', 'R2_DLQ_ACCESS_KEY_ID',
   'R2_DLQ_SECRET_ACCESS_KEY',
 ];
 
+const wrapKey = (pub_b64: string) => ({ priv_b64: randomKey(), pub_b64, valid_from: dates.valid_from, decrypt_until: null });
+
 function fullEnv(): Record<string, string> {
+  const wrapPublicKey = randomKey();
   return {
     NODE_ENV: 'test',
     DATABASE_URL: 'postgresql://localhost:5432/waggle_test',
@@ -52,13 +56,9 @@ function fullEnv(): Record<string, string> {
     BETTER_AUTH_URL: 'http://localhost:3000',
     GOOGLE_CLIENT_ID: opaque(),
     GOOGLE_CLIENT_SECRET: opaque(),
-    VAULT_WRAP_PUBLIC_KEY_B64: randomKey(),
-    VAULT_WRAP_PRIVATE_KEYS_JSON: JSON.stringify({
-      active_kid: 0,
-      keys: {
-        '0': { priv_b64: randomKey(), pub_b64: randomKey(), valid_from: dates.valid_from, decrypt_until: null },
-      },
-    }),
+    VAULT_WRAP_PUBLIC_KEY_B64: wrapPublicKey,
+    VAULT_WRAP_PUBLIC_KID: '0',
+    VAULT_WRAP_PRIVATE_KEYS_JSON: JSON.stringify({ active_kid: 0, keys: { '0': wrapKey(wrapPublicKey) } }),
     INGEST_HMAC_KEYS_JSON: JSON.stringify(ring()),
     REGISTRY_SIGNING_KID: '1',
     REGISTRY_SIGNING_PRIVATE_KEY_B64: base64url(randomKey()),
@@ -213,6 +213,50 @@ describe('defaults and conditional variables', () => {
       'ERASURE_LEDGER_BUCKET:required_for_backend',
       'ERASURE_LEDGER_ENDPOINT:required_for_backend',
     ]);
+  });
+});
+
+describe('vault wrap key id', () => {
+  const [oldKey, newKey] = [randomKey(), randomKey()];
+  const keys = { '1': wrapKey(oldKey), '2': wrapKey(newKey) };
+  const worker = (kid: string, publicKey: string, ring: object = { active_kid: 1, keys }) =>
+    parseWorkerEnv({
+      ...fullEnv(), VAULT_WRAP_PUBLIC_KID: kid, VAULT_WRAP_PUBLIC_KEY_B64: publicKey, VAULT_WRAP_PRIVATE_KEYS_JSON: JSON.stringify(ring),
+    });
+
+  it('is a decimal integer from 0 to 255 in both runtimes', () => {
+    for (const kid of ['0', '255']) {
+      expect(parseWebEnv(webSource({ VAULT_WRAP_PUBLIC_KID: kid })).VAULT_WRAP_PUBLIC_KID).toBe(Number(kid));
+      expect(worker(kid, oldKey, { active_kid: Number(kid), keys: { [kid]: wrapKey(oldKey) } }).VAULT_WRAP_PUBLIC_KID).toBe(Number(kid));
+    }
+    for (const kid of ['', '01', '-1', '256', '1.5', '1e1', ' 1', 'v1']) {
+      const issue = ['VAULT_WRAP_PUBLIC_KID:invalid_format'];
+      expect(issuesFrom(() => parseWebEnv(webSource({ VAULT_WRAP_PUBLIC_KID: kid }))), kid).toEqual(issue);
+      expect(issuesFrom(() => worker(kid, oldKey)), kid).toEqual(issue);
+    }
+  });
+
+  it('must exist in the worker keyring', () => {
+    expect(issuesFrom(() => worker('3', oldKey))).toEqual(['VAULT_WRAP_PUBLIC_KID:wrap_kid_missing']);
+  });
+
+  it('must name the key the public key belongs to', () => {
+    expect(issuesFrom(() => worker('2', oldKey))).toEqual(['VAULT_WRAP_PUBLIC_KID:wrap_pubkey_mismatch']);
+  });
+
+  it('compares key bytes, not their spelling', () => {
+    for (const spelling of [oldKey, oldKey.replace('=', ''), base64url(oldKey)]) expect(() => worker('1', spelling)).not.toThrow();
+  });
+
+  it('may differ from active_kid, so that a rotation can be staged', () => {
+    expect(worker('2', newKey, { active_kid: 1, keys }).VAULT_WRAP_PUBLIC_KID).toBe(2);
+    expect(worker('1', oldKey, { active_kid: 2, keys }).VAULT_WRAP_PUBLIC_KID).toBe(1);
+  });
+
+  it('adds no second issue when one of the three variables is malformed', () => {
+    expect(issuesFrom(() => worker('1', 'short'))).toEqual(['VAULT_WRAP_PUBLIC_KEY_B64:invalid_format']);
+    const broken = { active_kid: 1, keys: { '1': { ...wrapKey(oldKey), pub_b64: 'short' } } };
+    expect(issuesFrom(() => worker('1', oldKey, broken))).toEqual(['VAULT_WRAP_PRIVATE_KEYS_JSON.keys.1.pub_b64:invalid_format']);
   });
 });
 

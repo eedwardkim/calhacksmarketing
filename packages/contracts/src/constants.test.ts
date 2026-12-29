@@ -51,7 +51,7 @@ describe('closed vocabularies', () => {
   it.each([
     ['reason codes', REASON_CODES, 31],
     ['ref parse codes', REF_PARSE_CODES, 12],
-    ['audit actions', AUDIT_ACTIONS, 13],
+    ['audit actions', AUDIT_ACTIONS, 17],
     ['roles', ROLES, 8],
     ['provenances', PROVENANCES, 7],
     ['ingest provenances', INGEST_PROVENANCES, 4],

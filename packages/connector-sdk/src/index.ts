@@ -1,8 +1,9 @@
-import { ConnectorCapabilityManifestSchema, type ConnectorCapabilityManifest } from '@waggle/contracts';
+import { ConnectorCapabilityManifestSchema } from '@waggle/contracts';
+import { deepFreeze, type FrozenConnectorManifest } from './frozen-manifest';
 
-type DeepReadonly<T> = T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> } : T;
-
-export type FrozenConnectorManifest = DeepReadonly<ConnectorCapabilityManifest>;
+export type { FrozenConnectorManifest } from './frozen-manifest';
+export * from './manifest-rules';
+export * from './outbound-url';
 
 export interface ConnectorDefinition {
   /** Stored in connection.connector_type. A lookup key only: core branches on capabilities (V3 §2.4). */
@@ -11,14 +12,6 @@ export interface ConnectorDefinition {
 }
 
 const CONNECTOR_TYPE = /^[a-z][a-z0-9_-]{0,63}$/;
-
-function deepFreeze<T>(value: T): DeepReadonly<T> {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    Object.values(value).forEach(deepFreeze);
-  }
-  return value as DeepReadonly<T>;
-}
 
 /** Validates the exact 16-field manifest and freezes a copy of it. Throws on any missing or unknown field. */
 export function defineConnector(definition: ConnectorDefinition): ConnectorDefinition {
