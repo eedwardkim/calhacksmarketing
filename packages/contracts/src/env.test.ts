@@ -197,6 +197,27 @@ describe('defaults and conditional variables', () => {
     expect(parseMigratorEnv({ ...fullEnv(), NODE_ENV: undefined }).NODE_ENV).toBe('production');
   });
 
+  describe.each([
+    ['web', (GIT_SHA?: string) => parseWebEnv(webSource({ GIT_SHA }))],
+    ['worker', (GIT_SHA?: string) => parseWorkerEnv({ ...fullEnv(), GIT_SHA })],
+  ] as const)('GIT_SHA in %s', (_runtime, parse) => {
+    it('is a short or full lowercase commit id', () => {
+      for (const sha of ['0a1b2c3', '0a1b2c3d'.repeat(5)]) expect(parse(sha).GIT_SHA).toBe(sha);
+    });
+
+    it('may be missing, and an image built without it has an empty one', () => {
+      expect(parse(undefined).GIT_SHA).toBeUndefined();
+      expect(parse('').GIT_SHA).toBeUndefined();
+    });
+
+    it('refuses anything else', () => {
+      for (const sha of ['0A1B2C3', 'unknown', '0a1b2c', '0a1b2c3d'.repeat(5) + '0', ' ', ' 0a1b2c3', '0a1b2c3\n', 'main']) {
+        const issues = errorFrom(() => parse(sha)).issues;
+        expect(issues.map(({ path }) => path), JSON.stringify(sha)).toEqual(['GIT_SHA']);
+      }
+    });
+  });
+
   it('requires ledger credentials only for s3_keys', () => {
     const s3 = { ...fullEnv(), ERASURE_LEDGER_AUTH_MODE: 's3_keys' };
     expect(issuesFrom(() => parseWorkerEnv(s3))).toEqual([

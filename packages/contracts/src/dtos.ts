@@ -9,7 +9,7 @@ import {
   REMINDER_HOLDOUT_MAX_PCT,
   REMINDER_MAX_RECIPIENTS,
 } from './constants';
-import { CostBreakdownSchema, ReconciliationResultSchema } from './domain';
+import { CostBreakdownSchema, OverviewReconciliationSchema } from './domain';
 import {
   ActorTypeSchema,
   ApiKeyScopeSchema,
@@ -220,7 +220,7 @@ export const OverviewDtoSchema = z.strictObject({
   attribution: z.array(AttributionSummaryRowSchema),
   cost: CostBreakdownSchema,
   data_health: z.strictObject({
-    reconciliation: ReconciliationResultSchema,
+    reconciliation: OverviewReconciliationSchema,
     unknown_new_refs: CountSchema.nullable(),
     registry_snapshot_age_s: CountSchema.nullable(),
     /** Null when the worker has not reported yet; any other value than zero is an alert. */

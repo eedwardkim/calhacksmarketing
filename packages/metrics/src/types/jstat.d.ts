@@ -20,6 +20,7 @@ declare module 'jstat' {
       cdf(k: number, n: number, p: number): number;
     };
     normal: ContinuousDistribution<[mean: number, std: number]>;
+    chisquare: Pick<ContinuousDistribution<[dof: number]>, 'cdf'>;
     studentt: Pick<ContinuousDistribution<[dof: number]>, 'inv'>;
   }
 
