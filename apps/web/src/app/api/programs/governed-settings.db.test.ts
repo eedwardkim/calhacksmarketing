@@ -1,8 +1,12 @@
+import { assignRole } from '@waggle/auth';
 import { STEP_UP_MUTATION_MAX_AGE_S } from '@waggle/contracts/constants';
 import { ApiErrorDtoSchema } from '@waggle/contracts/dtos';
 import type { Role } from '@waggle/contracts/enums';
+import { withTenantTx } from '@waggle/db';
+import { sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { overlapping } from '../links/testing';
 import { call, createHarness, type Harness, idOf, TENANTS } from './_shared/testing';
 import { createProgramHandlers } from './handlers';
 
@@ -185,11 +189,16 @@ describe('combinations the schema forbids', () => {
 });
 
 describe('opening the review window', () => {
-  // V3 §5.2: nobody may hold reviewer and outreach access to a program while its window is open.
-  it('is a 409 while someone holds both reviewer and outreach access', async () => {
-    const [id, userId] = [await newProgram(M0), uuidv7()];
+  async function newReviewer(): Promise<string> {
+    const userId = uuidv7();
     await harness.sql(ORG, `insert into auth."user" (id, name, email, "emailVerified") values ($1, 'Synthetic Reviewer', $2, true)`, [userId, `${userId}@example.invalid`]);
     await harness.sql(ORG, `insert into membership (org_id, user_id, role) values ($1, $2, 'reviewer')`, [ORG, userId]);
+    return userId;
+  }
+
+  // V3 §5.2: nobody may hold reviewer and outreach access to a program while its window is open.
+  it('is a 409 while someone holds both reviewer and outreach access', async () => {
+    const [id, userId] = [await newProgram(M0), await newReviewer()];
     await harness.sql(ORG, `insert into program_role_grant (org_id, program_id, user_id, role) values ($1, $2, $3, 'outreach')`, [ORG, id, userId]);
     await expectRefused(id, M0, await patch(id, { review_window_active: true }), 409);
 
@@ -202,4 +211,47 @@ describe('opening the review window', () => {
     await newProgram({ ...M0, review_window_active: true });
     expect(await patch(await newProgram(M0), { review_window_active: true })).toMatchObject({ status: 200, body: { review_window_active: true } });
   });
+
+  // The PATCH locks the program row and then waits for the mutex of V3 §5.2. A new grant holds the mutex and
+  // then needs FOR KEY SHARE on that row for its foreign key. A row lock that refuses this one is a deadlock (40P01).
+  it.each<{ role: Role; status: number }>([
+    { role: 'analyst', status: 200 },
+    { role: 'outreach', status: 409 },
+  ])('lets a role grant that holds the mutex finish first: $status after a new $role grant for a reviewer', async ({ role, status }) => {
+    const [id, userId] = [await newProgram(M0), await newReviewer()];
+    const { pending } = await withTenantTx(harness.db, ORG, async (trx) => {
+      await sql`select pg_advisory_xact_lock(hashtextextended('review_window_mutex:' || ${ORG}::uuid::text, 0))`.execute(trx);
+      const response = patch(id, { review_window_active: true });
+      await vi.waitFor(async () => {
+        const waiting = await harness.sql(ORG, `
+          select 1 from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory' and not l.granted and a.datname = current_database()`);
+        expect(waiting).toHaveLength(1);
+      }, { timeout: 10_000, interval: 25 });
+      // Shorter than deadlock_timeout: the grant must not wait for the PATCH at all.
+      await sql`set local lock_timeout = '500ms'`.execute(trx);
+      await assignRole(trx, ORG, OWNER, { user_id: userId, program_id: id, role, can_export_contacts: false });
+      // Wrapped in an object: an async function would otherwise wait for the response that waits for this lock.
+      return { pending: response };
+    });
+    const answer = await pending;
+
+    expect(await harness.sql(ORG, 'select role from program_role_grant where program_id = $1', [id])).toEqual([{ role }]);
+    if (status === 409) return expectRefused(id, M0, answer, status, 'review_window_conflict');
+    expect(answer).toMatchObject({ status, body: { review_window_active: true } });
+    expect(await auditOf(id)).toMatchObject([{ action: 'review_window.changed', metadata_json: { from: false, to: true } }]);
+  });
+});
+
+it('queues simultaneous changes of one program, so each audit entry names the value it really replaced', async () => {
+  const id = await newProgram(M0);
+  const changes: Change[] = [{ privacy_mode: 'M1', cookie_mode: 'off' }, { privacy_mode: 'M2', cookie_mode: 'on' }];
+  const answers = await overlapping(harness, 'hive', { table: 'program', id }, changes.map((change) => () => patch(id, change)));
+  expect(answers.map(({ status }) => status)).toEqual([200, 200]);
+
+  const entries = (await auditOf(id)).map(({ metadata_json }) => metadata_json);
+  expect(entries).toHaveLength(2);
+  const first = entries.find((entry) => entry.from_privacy_mode === 'M0');
+  const second = entries.find((entry) => entry !== first);
+  expect(second).toMatchObject({ from_privacy_mode: first?.to_privacy_mode, from_cookie_mode: first?.to_cookie_mode });
+  expect(await stored(id)).toMatchObject({ privacy_mode: second?.to_privacy_mode, cookie_mode: second?.to_cookie_mode });
 });

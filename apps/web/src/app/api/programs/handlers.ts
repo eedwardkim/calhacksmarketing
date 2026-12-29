@@ -107,13 +107,15 @@ export function createProgramHandlers(injected?: RouteDeps): ProgramHandlers {
         if (GOVERNED_FIELDS.some((field) => field in patch)) requireStepUp(deps, actor);
 
         const program = await withTenantTx(deps.db, actor.orgId, async (trx) => {
-          // Locked, so the audit entry names the value that this request really replaced.
+          // Locked, so the audit entry names the value that this request really replaced. Not FOR UPDATE: a new
+          // role grant holds the mutex of V3 §5.2 while its foreign key waits for that lock, and opening the
+          // review window waits for the mutex (40P01).
           const before = await trx
             .selectFrom('program')
             .selectAll()
             .where('org_id', '=', actor.orgId)
             .where('id', '=', id)
-            .forUpdate()
+            .forNoKeyUpdate()
             .executeTakeFirst();
           if (!before) throw notFound();
           const after = await trx
