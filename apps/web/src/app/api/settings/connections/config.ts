@@ -1,7 +1,5 @@
-import { createPublicKey } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
-import { assertSafeOutboundUrl, type HostResolver, OutboundUrlError } from '@waggle/connector-sdk';
-import { SENDGRID_CONNECTOR_TYPE } from '@waggle/connectors-sendgrid';
+import { assertSafeOutboundUrl, type DeliveryWebhookDefinition, type HostResolver, OutboundUrlError } from '@waggle/connector-sdk';
 import type { JsonValue } from '@waggle/db';
 import { z } from 'zod';
 import { ApiError } from '../../../../lib/errors';
@@ -10,24 +8,6 @@ import { ApiError } from '../../../../lib/errors';
 
 export const ConfigPatchSchema = z.record(z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), z.json());
 export type ConnectionConfig = { [key: string]: JsonValue };
-
-/** Delivery-event webhooks: always tied to one program, and never a source of conversions (V3 §4.4, §5.3). */
-const DELIVERY_WEBHOOK_TYPES: ReadonlySet<string> = new Set([SENDGRID_CONNECTOR_TYPE]);
-export const isDeliveryWebhook = (connectorType: string): boolean => DELIVERY_WEBHOOK_TYPES.has(connectorType);
-
-const DeliveryWebhookConfigSchema = z.looseObject({
-  sendgrid_public_key_pem: z.string().max(2000).refine(isPublicKeyPem).optional(),
-  allowed_categories: z.array(z.string().min(1).max(255)).max(100).optional(),
-});
-
-function isPublicKeyPem(pem: string): boolean {
-  if (!/^\s*-----BEGIN PUBLIC KEY-----/.test(pem)) return false;
-  try {
-    return createPublicKey(pem).asymmetricKeyType === 'ec';
-  } catch {
-    return false;
-  }
-}
 
 /** Merge patch on the top level: null removes a key. Clients never see the stored config, so they cannot resend it. */
 export function mergeConfig(current: JsonValue, patch: ConnectionConfig): ConnectionConfig {
@@ -39,8 +19,11 @@ const SECRET_KEY = /secret|passw|token|credential|private|api_?key|bearer/;
 const URL_KEY = /(?:^|_)(?:url|uri|endpoint|webhook)$/;
 const ABSOLUTE_URL = /^\s*[a-z][a-z0-9+.-]*:\/\//i;
 
-export async function assertConfigAllowed(connectorType: string, config: ConnectionConfig, resolve: HostResolver): Promise<void> {
-  if (isDeliveryWebhook(connectorType) && !DeliveryWebhookConfigSchema.safeParse(config).success) {
+/** `deliveryWebhook` is the descriptor of the connector type, if it is one. */
+export async function assertConfigAllowed(
+  deliveryWebhook: DeliveryWebhookDefinition | undefined, config: ConnectionConfig, resolve: HostResolver,
+): Promise<void> {
+  if (deliveryWebhook && !deliveryWebhook.configSchema.safeParse(config).success) {
     throw new ApiError(422, 'invalid_config', 'The webhook public key or the category list is not valid.');
   }
   for (const { key, value } of leaves(config)) {

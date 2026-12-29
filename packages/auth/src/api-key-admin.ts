@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { ApiKeyScope, ApiKeySettings, HmacKeyring } from '@waggle/contracts';
+import { type ApiKeyScope, type ApiKeySettings, ConnectorCapabilityManifestSchema, type HmacKeyring, INGEST_PROVENANCES } from '@waggle/contracts';
 import { type Database, isPgError, type TenantTx, withTenantTx } from '@waggle/db';
 import type { Kysely, Selectable } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
@@ -92,10 +92,17 @@ async function assertBinding(trx: TenantTx, { orgId, scope, programId, connector
     return;
   }
   const connection = await trx
-    .selectFrom('connection').select(['program_id', 'status']).where('org_id', '=', orgId).where('id', '=', connectorId).executeTakeFirst();
+    .selectFrom('connection').select(['program_id', 'status', 'capability_manifest_json']).where('org_id', '=', orgId).where('id', '=', connectorId).executeTakeFirst();
   if (!connection) throw new AdminRuleError('unknown_connection');
   const sameProgram = programId === null || connection.program_id === null || connection.program_id === programId;
   if (connection.status === 'disabled' || !sameProgram) throw new AdminRuleError('connection_unusable');
+  if (scope === 'ingest' && !reportsConversions(connection.capability_manifest_json)) throw new AdminRuleError('connection_not_ingest_capable');
+}
+
+/** Provider-only classes and damaged manifests are what ingest answers with forbidden_scope. */
+function reportsConversions(storedManifest: unknown): boolean {
+  const manifest = ConnectorCapabilityManifestSchema.safeParse(storedManifest);
+  return manifest.success && (INGEST_PROVENANCES as readonly string[]).includes(manifest.data.data_provenance_class);
 }
 
 /** Idempotent. The row stays, because audit entries refer to it. */

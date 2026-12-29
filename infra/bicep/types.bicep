@@ -16,6 +16,9 @@ type webSettings = {
   VAULT_WRAP_PUBLIC_KID: keyId
   REGISTRY_SIGNING_KID: keyId
   INCOMPLETE_ORIGIN_URL: string
+  @description('With INCOMPLETE_ALLOWED_CONNECTION_ID: the only binding that may use INCOMPLETE_ORIGIN_URL. Both or neither; empty means nobody. Not a secret.')
+  INCOMPLETE_ALLOWED_ORG_ID: string
+  INCOMPLETE_ALLOWED_CONNECTION_ID: string
   INCOMPLETE_ASSERTION_KID: string
   CLOUDFLARE_ACCOUNT_ID: string
   CLOUDFLARE_KV_NAMESPACE_ID: string

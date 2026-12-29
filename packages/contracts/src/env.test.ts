@@ -237,6 +237,49 @@ describe('defaults and conditional variables', () => {
   });
 });
 
+describe('the binding of the /incomplete origin', () => {
+  const ORG_VAR = 'INCOMPLETE_ALLOWED_ORG_ID';
+  const CONNECTION_VAR = 'INCOMPLETE_ALLOWED_CONNECTION_ID';
+  const CONNECTION = '01940000-0000-7abc-8def-00000000000f'; // with letters, which have a case
+  const web = (org?: string, connection?: string) => parseWebEnv(webSource({ [ORG_VAR]: org, [CONNECTION_VAR]: connection }));
+  const bound = (env: ReturnType<typeof web>) => [env.INCOMPLETE_ALLOWED_ORG_ID, env.INCOMPLETE_ALLOWED_CONNECTION_ID];
+
+  it('may be missing or empty, and then names nobody', () => {
+    expect(bound(parseWebEnv(webSource()))).toEqual([undefined, undefined]);
+    for (const [org, connection] of [['', ''], ['', undefined], [undefined, '']]) expect(bound(web(org, connection))).toEqual([undefined, undefined]);
+  });
+
+  it('is a pair of UUIDs in lower case', () => {
+    expect(bound(web(ORG, CONNECTION))).toEqual([ORG, CONNECTION]);
+    expect(bound(web(CONNECTION.toUpperCase(), CONNECTION.toUpperCase()))).toEqual([CONNECTION, CONNECTION]);
+  });
+
+  it('refuses one without the other, and names the missing one', () => {
+    for (const unset of [undefined, '']) {
+      expect(issuesFrom(() => web(ORG, unset))).toEqual([`${CONNECTION_VAR}:incomplete_binding_pair_incomplete`]);
+      expect(issuesFrom(() => web(unset, CONNECTION))).toEqual([`${ORG_VAR}:incomplete_binding_pair_incomplete`]);
+    }
+  });
+
+  it('refuses anything else once, without repeating it', () => {
+    for (const value of ['   ', ` ${ORG}`, `${ORG}\n`, 'none', 'null', `{${ORG}}`]) {
+      for (const other of [CONNECTION, undefined]) {
+        const error = errorFrom(() => web(value, other));
+        expect(error.issues, JSON.stringify(value)).toEqual([{ path: ORG_VAR, code: 'invalid_union' }]);
+        expect(error.message).not.toContain(ORG);
+        expect(issuesFrom(() => web(other, value))).toEqual([`${CONNECTION_VAR}:invalid_union`]);
+      }
+    }
+  });
+
+  it('belongs to web alone and is not a secret of the worker', () => {
+    const set = { ...fullEnv(), [ORG_VAR]: ORG, [CONNECTION_VAR]: CONNECTION };
+    for (const parse of [parseWorkerEnv, parseEdgeEnv, parseOriginSdkEnv]) expect(Object.keys(parse(set))).not.toContain(ORG_VAR);
+    expect(WORKER_ONLY_ENV_VARS).not.toContain(ORG_VAR);
+    expect(WORKER_ONLY_ENV_VARS).not.toContain(CONNECTION_VAR);
+  });
+});
+
 describe('vault wrap key id', () => {
   const [oldKey, newKey] = [randomKey(), randomKey()];
   const keys = { '1': wrapKey(oldKey), '2': wrapKey(newKey) };

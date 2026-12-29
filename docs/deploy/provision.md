@@ -31,9 +31,12 @@ Its random keys and passwords come from the system's cryptographic generator and
 | `BETTER_AUTH_URL` | yes | | no | public origin of `web` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | | secret only | OAuth client |
 | `INCOMPLETE_ORIGIN_URL`, `INCOMPLETE_SERVICE_TOKEN` | yes | | token only | from the origin operator |
+| `INCOMPLETE_ALLOWED_ORG_ID`, `INCOMPLETE_ALLOWED_CONNECTION_ID` | yes | | no | optional UUIDs, both or neither; see below |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_KV_NAMESPACE_ID`, `CLOUDFLARE_API_TOKEN` | yes | | token only | token limited to writing this KV namespace |
 | `R2_DLQ_BUCKET`, `R2_DLQ_ENDPOINT`, `R2_DLQ_PREFIX` | | yes | no | R2 bucket of the dead-letter shards |
 | `R2_DLQ_ACCESS_KEY_ID`, `R2_DLQ_SECRET_ACCESS_KEY` | never | yes | yes | R2 token limited to this bucket |
+
+`INCOMPLETE_ALLOWED_ORG_ID` and `INCOMPLETE_ALLOWED_CONNECTION_ID` name the one organization, and its one active connection that is assigned to a program, that may use the global `/incomplete` origin. A capability that a connection declares about itself is never enough. Leave both empty until that connection exists: participant lookup, export and reminders then answer `403 incomplete_origin_unbound` and nothing is sent to the origin. If only one is set, or a value is not a UUID, `web` refuses to serve. Phase 5 replaces both, together with `INCOMPLETE_ORIGIN_URL` and `INCOMPLETE_SERVICE_TOKEN`, by credentials stored per connection.
 
 The template sets the ledger location itself, and the worker reaches the ledger through its managed identity. `ERASURE_LEDGER_ACCESS_KEY_ID` and `ERASURE_LEDGER_SECRET_ACCESS_KEY` are therefore not deployed.
 

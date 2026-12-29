@@ -4,6 +4,7 @@ import { z } from 'zod';
 import conversionOrigin from '../../../infra/fixtures/golden/org_hive_demo.json';
 import genericWebhook from '../../../infra/fixtures/golden/org_non_hive.json';
 import {
+  forcesM0,
   assertProgramModeAllowed,
   assertStagesSupported,
   ConnectorRuleError,
@@ -161,6 +162,10 @@ describe('program mode', () => {
       expect(ruleError(() => assertProgramModeAllowed(under18, mode))).toBe('under_18_requires_m0');
       expect(ruleError(() => assertProgramModeAllowed(conversion, mode))).toBeUndefined();
     }
+  });
+
+  it('is forced to M0 by an under-18 audience alone', () => {
+    expect([under18, conversion, DISABLED_MANIFEST].map(forcesM0)).toEqual([true, false, false]);
   });
 
   it('locks an under-18 audience to M0 and keeps the requested mode otherwise', () => {

@@ -1,3 +1,4 @@
+import { hasNextParam } from '@waggle/connector-sdk';
 import { PROGRAM_STATES, type ProgramState, ProgramStateSchema } from '@waggle/contracts/enums';
 import { hasControlChar, HttpsUrlSchema } from '@waggle/contracts/primitives';
 import { z } from 'zod';
@@ -36,16 +37,18 @@ export function completeSchedule(input: ScheduleInput, ownDestinationId: string,
   return Object.fromEntries(entries) as Schedule;
 }
 
+const pathNotAllowed = () => unprocessable('path_not_allowed', 'This path is not allowed for the destination.');
+
 export const destinationUnavailable = () => unprocessable('destination_unavailable', 'This destination does not exist or is retired.');
 
 /** Null only for a destination without allowed prefixes, where no path but its own landing page exists. */
 function storedPath(destination: DestinationRow, path: string | null): string | null {
   if (path !== null) {
-    if (!isAllowedPath(destination, path)) throw unprocessable('path_not_allowed', 'This path is not allowed for the destination.');
+    if (!isAllowedPath(destination, path)) throw pathNotAllowed();
     return path;
   }
+  const landing = new URL(landingUrl(destination)); // also refuses an unsafe landing page that no prefix check would see
   if (destination.allowed_path_prefixes.length === 0) return null;
-  const landing = new URL(landingUrl(destination));
   const landingPath = `${landing.pathname}${landing.search}`;
   if (landing.origin !== new URL(destination.base_url).origin || !isAllowedPath(destination, landingPath)) {
     throw unprocessable('path_required', 'Choose a path: this destination has no landing page of its own.');
@@ -61,7 +64,7 @@ export function isAllowedPath(destination: DestinationRow, path: string): boolea
   // The parser resolves "..", "%2e%2e" and "//host". A path that it changes is not the path that was approved.
   if (url.origin !== base.origin || `${url.pathname}${url.search}` !== path) return false;
   // It leaves encoded slashes alone, though a server that decodes them first would see "/apply/..%2fadmin" as "/admin".
-  if (/%(?:2f|5c)/i.test(url.pathname)) return false;
+  if (/%(?:2f|5c)/i.test(url.pathname) || hasNextParam(url.searchParams)) return false;
   return destination.allowed_path_prefixes.some((prefix) => {
     const folder = prefix.replace(/\/+$/, '');
     return url.pathname === folder || url.pathname.startsWith(`${folder}/`);
@@ -71,9 +74,17 @@ export function isAllowedPath(destination: DestinationRow, path: string): boolea
 /** A pattern with a placeholder is not a page that anyone can land on. */
 function landingUrl(destination: DestinationRow): string {
   const pattern = destination.landing_url_pattern;
-  return pattern !== null && !pattern.includes('{') && HttpsUrlSchema.safeParse(pattern).success ? pattern : destination.base_url;
+  const usable = pattern !== null && !pattern.includes('{') && HttpsUrlSchema.safeParse(pattern).success;
+  return withoutNextParam(usable ? pattern : destination.base_url);
 }
 
+/** Throws path_not_allowed for a URL with a next parameter, which can be in rows older than the check on input. */
 export function resolveUrl(destination: DestinationRow, path: string | null): string {
-  return path === null ? landingUrl(destination) : new URL(path, destination.base_url).toString();
+  return path === null ? landingUrl(destination) : withoutNextParam(new URL(path, destination.base_url).toString());
+}
+
+/** An approved page must not be able to send the visitor on to another one (V3 §8 #5). */
+function withoutNextParam(url: string): string {
+  if (hasNextParam(new URL(url).searchParams)) throw pathNotAllowed();
+  return url;
 }

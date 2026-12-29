@@ -1,3 +1,4 @@
+import { forcesM0, readStoredManifest } from '@waggle/connector-sdk';
 import { STEP_UP_MUTATION_MAX_AGE_S } from '@waggle/contracts/constants';
 import { type ProgramSettings, ProgramSettingsSchema } from '@waggle/contracts/dtos';
 import { AudienceAgePolicySchema, CookieModeSchema, PrivacyModeSchema, ProgramStateSchema } from '@waggle/contracts/enums';
@@ -9,7 +10,7 @@ import { z } from 'zod';
 import { type Actor, ADMIN_ROLES, authenticate, authorizeProgram, parseId, READ_ROLES, writeAudit } from './_shared/access';
 import { rejectIfInUse } from './_shared/db-errors';
 import { LabelSchema, MAX_INT4 } from './_shared/fields';
-import { assertNotEmpty, json, noContent, notFound, readBody, route, type RouteDeps, type RouteHandler } from './_shared/http';
+import { assertNotEmpty, json, noContent, notFound, readBody, route, type RouteDeps, type RouteHandler, unprocessable } from './_shared/http';
 
 type ProgramRow = Selectable<Database['program']>;
 
@@ -118,6 +119,11 @@ export function createProgramHandlers(injected?: RouteDeps): ProgramHandlers {
             .forNoKeyUpdate()
             .executeTakeFirst();
           if (!before) throw notFound();
+          // Changing a key column takes the row lock that the comment above rules out (V3 §5.2).
+          if (patch.slug !== undefined && patch.slug !== before.slug && patch.review_window_active && !before.review_window_active) {
+            throw unprocessable('slug_change_with_review_window', 'Change the slug and open the review window in two separate requests.');
+          }
+          if ('privacy_mode' in patch || 'cookie_mode' in patch) await assertConnectionsAllowMode(trx, actor.orgId, { ...before, ...patch });
           const after = await trx
             .updateTable('program')
             .set(patch)
@@ -137,9 +143,18 @@ export function createProgramHandlers(injected?: RouteDeps): ProgramHandlers {
         requireStepUp(deps, actor);
         // Only an unused program can go: every dependent table refers to it without a cascade.
         await rejectIfInUse(
-          withTenantTx(deps.db, actor.orgId, (trx) =>
-            trx.deleteFrom('program').where('org_id', '=', actor.orgId).where('id', '=', id).execute(),
-          ),
+          withTenantTx(deps.db, actor.orgId, async (trx) => {
+            // The foreign key check locks these rows too, but only after the program. The settings API locks a
+            // connection first and its program second, so in that order the two could deadlock (40P01).
+            await trx
+              .selectFrom('connection')
+              .select('id')
+              .where('org_id', '=', actor.orgId)
+              .where('program_id', '=', id)
+              .forKeyShare()
+              .execute();
+            await trx.deleteFrom('program').where('org_id', '=', actor.orgId).where('id', '=', id).execute();
+          }),
         );
         return noContent();
       }),
@@ -149,6 +164,31 @@ export function createProgramHandlers(injected?: RouteDeps): ProgramHandlers {
 
 function requireStepUp(deps: RouteDeps, actor: Actor): void {
   deps.authGuard.assertStepUp(actor.authTimeUnix, STEP_UP_MUTATION_MAX_AGE_S, Math.floor(Date.now() / 1000));
+}
+
+/**
+ * A connection for a minor audience keeps its program at M0 with cookies off (V3 §2.4). One whose manifest is
+ * damaged does too, because its age policy is not known. The caller holds the lock on the program row, which a
+ * new connection of this kind waits for; locking connections here would reverse the order of the settings API.
+ */
+async function assertConnectionsAllowMode(
+  trx: TenantTx, orgId: string, program: Pick<ProgramRow, 'id' | 'privacy_mode' | 'cookie_mode'>,
+): Promise<void> {
+  if (program.privacy_mode === 'M0' && program.cookie_mode === 'off') return;
+  const connections = await trx
+    .selectFrom('connection')
+    .select('capability_manifest_json')
+    .where('org_id', '=', orgId)
+    .where('program_id', '=', program.id)
+    .where('status', '<>', 'disabled')
+    .execute();
+  const locked = connections.some(({ capability_manifest_json }) => {
+    const stored = readStoredManifest(capability_manifest_json);
+    return !stored.valid || forcesM0(stored.manifest);
+  });
+  if (locked) {
+    throw unprocessable('under_18_requires_m0', 'A connection of this program requires privacy mode M0 with cookies off. Check its age policy or disable it first.');
+  }
 }
 
 function findProgram(trx: TenantTx, orgId: string, id: string): Promise<ProgramRow | undefined> {

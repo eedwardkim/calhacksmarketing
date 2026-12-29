@@ -27,6 +27,9 @@ const routes = {
   test: orgRoute(() => h.deps, postConnectionTest),
 };
 const ORIGIN = { ...structuredClone(DISABLED_MANIFEST), supports_arrival_logging: true, data_provenance_class: 'origin_measured', required_retention_rules: [] };
+/** Reports conversions without needing a program: the least that an ingest key can be bound to. */
+const CONVERSIONS = { ...structuredClone(DISABLED_MANIFEST), data_provenance_class: 'origin_measured' };
+const MINORS = { audience_age_policy: 'under_18_forced_m0' };
 const create = (body: Record<string, unknown>) => send(routes.create, { cookie, body: { connector_type: 'metrics-api', display_name: 'Metrics', ...body } });
 const patch = (id: string, body: Record<string, unknown>) => send(routes.patch, { cookie, method: 'PATCH', params: { id }, body });
 const code = (response: { status: number; body: { error?: { code: string } } | null }) => `${response.status} ${response.body?.error?.code ?? 'ok'}`;
@@ -42,6 +45,10 @@ async function newProgram(columns: Record<string, unknown> = {}): Promise<string
   await sqlAs(h.a.orgId, `insert into program (${Object.keys(row).join(', ')}) values (${Object.keys(row).map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(row));
   return id;
 }
+const storedOf = async (id: string) =>
+  (await sqlAs(h.a.orgId, 'select program_id, display_name, status, capability_manifest_json as manifest from connection where id = $1', [id]))[0];
+const totals = async () =>
+  (await sqlAs(h.a.orgId, 'select (select count(*)::int from connection) as connections, (select count(*)::int from connection_secret) as secrets, (select count(*)::int from audit_log) as entries'))[0];
 /** Every audit entry about one connection, oldest first. */
 const trail = (id: string) => sqlAs(h.a.orgId, 'select action, actor_user_id, reason, row_count, metadata_json as metadata from audit_log where target_type = $1 and target_id = $2 order by created_at, id', ['connection', id]);
 const addStage = (programId: string, flags: { blind?: boolean; repeatable?: boolean }) =>
@@ -97,6 +104,16 @@ describe('capabilities', () => {
     const plain = await created();
     expect(code(await patch(plain.id, { capability_manifest: ORIGIN }))).toBe('422 program_required');
     expect(code(await create({ program_id: h.b.programId }))).toBe('422 unknown_program');
+  });
+
+  it('requires a program for a manifest that locks one to M0, on create and on update', async () => {
+    const minors = { ...DISABLED_MANIFEST, ...MINORS };
+    expect(code(await create({ capability_manifest: minors }))).toBe('422 program_required');
+    const plain = await created();
+    expect(code(await patch(plain.id, { capability_manifest: minors }))).toBe('422 program_required');
+    const bound = await created({ program_id: await newProgram(), capability_manifest: minors });
+    expect(code(await patch(bound.id, { program_id: null }))).toBe('422 program_required');
+    expect([(await storedOf(plain.id)).manifest, (await storedOf(bound.id)).program_id]).toEqual([DISABLED_MANIFEST, bound.program_id]);
   });
 
   it('refuses a manifest that is not exactly the 16 fields', async () => {
@@ -161,10 +178,6 @@ describe('capabilities of a registered connector', () => {
   afterAll(() => { h.deps.connectors = previous; });
 
   const origin = (body: Record<string, unknown> = {}) => ({ connector_type: 'synthetic-origin', program_id, ...body });
-  const storedOf = async (id: string) =>
-    (await sqlAs(h.a.orgId, 'select program_id, display_name, status, capability_manifest_json as manifest from connection where id = $1', [id]))[0];
-  const totals = async () =>
-    (await sqlAs(h.a.orgId, 'select (select count(*)::int from connection) as connections, (select count(*)::int from connection_secret) as secrets, (select count(*)::int from audit_log) as entries'))[0];
   /** A row from before the limit existed. */
   async function legacy(manifest: unknown, status = 'pending'): Promise<string> {
     const id = uuidv7();
@@ -243,6 +256,47 @@ describe('capabilities of a registered connector', () => {
   });
 });
 
+describe('capabilities of a delivery webhook', () => {
+  const FORBIDDEN = '422 capability_widening_forbidden';
+  const OTHER: [string, Record<string, unknown>][] = [
+    ['switches a capability on', { supports_multi_touch: true }],
+    ['claims to report conversions', { data_provenance_class: 'origin_measured' }],
+    ['loosens the age policy', { audience_age_policy: 'adult_18_plus' }],
+    ['tightens the age policy', MINORS],
+    ['adds a retention rule', { required_retention_rules: [{ object_class: 'lead', max_age_days: 90 }] }],
+  ];
+  let program_id: string;
+  beforeAll(async () => { program_id = await newProgram(); });
+  const webhook = (body: Record<string, unknown> = {}) => ({ connector_type: SENDGRID_CONNECTOR_TYPE, program_id, ...body });
+
+  it('are all off, whether the manifest is left out or spelled out', async () => {
+    for (const body of [webhook(), webhook({ capability_manifest: DISABLED_MANIFEST })]) {
+      const { id } = await created(body);
+      expect((await storedOf(id)).manifest).toEqual(DISABLED_MANIFEST);
+      expect(code(await patch(id, { status: 'active', capability_manifest: DISABLED_MANIFEST }))).toBe('200 ok');
+    }
+  });
+
+  it.each(OTHER)('refuse a manifest that %s, on create and on update, and write nothing', async (_name, change) => {
+    const { id } = await created(webhook());
+    const before = [await storedOf(id), await totals()];
+    const capability_manifest = { ...DISABLED_MANIFEST, ...change };
+    expect(code(await create(webhook({ capability_manifest })))).toBe(FORBIDDEN);
+    expect(code(await patch(id, { capability_manifest }))).toBe(FORBIDDEN);
+    expect([await storedOf(id), await totals()]).toEqual(before);
+  });
+
+  it('keep an older connection that claims more from being used until it is repaired', async () => {
+    const id = uuidv7();
+    await sqlAs(h.a.orgId, `insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, $4, 'Old', $5, 'active')`,
+      [h.a.orgId, id, program_id, SENDGRID_CONNECTOR_TYPE, JSON.stringify(ORIGIN)]);
+    expect(code(await patch(id, { display_name: 'New' }))).toBe(FORBIDDEN);
+    expect(code(await patch(id, { status: 'disabled' }))).toBe('200 ok');
+    expect(code(await patch(id, { status: 'active' }))).toBe(FORBIDDEN);
+    expect(code(await patch(id, { status: 'active', capability_manifest: DISABLED_MANIFEST }))).toBe('200 ok');
+  });
+});
+
 describe('configuration', () => {
   it('refuses private targets by literal and by DNS, and credentials in plain settings', async () => {
     h.dns.set('rebind.example.invalid', ['93.184.216.34', '169.254.169.254']);
@@ -307,7 +361,7 @@ describe('audit trail', () => {
   });
 
   it('leaves no entry for a change that was refused', async () => {
-    const { id } = await created();
+    const { id } = await created({ capability_manifest: CONVERSIONS });
     await createApiKey(h.db, h.deps.signingKeyring, { orgId: h.a.orgId, actorUserId: h.a.userId, scope: 'ingest', programId: null, connectorId: id, expiresAt: null });
     expect(code(await remove(id))).toBe('409 connection_in_use');
     expect(code(await patch(id, { capability_manifest: ORIGIN }))).toBe('422 program_required');
@@ -339,7 +393,7 @@ describe('removal and access', () => {
     const remove = (id: string) => send(routes.remove, { cookie, method: 'DELETE', params: { id } });
     expect((await remove(unused.id)).status).toBe(204);
     expect(code(await remove(unused.id))).toBe('404 not_found');
-    const keyed = await created();
+    const keyed = await created({ capability_manifest: CONVERSIONS });
     await createApiKey(h.db, h.deps.signingKeyring, { orgId: h.a.orgId, actorUserId: h.a.userId, scope: 'ingest', programId: null, connectorId: keyed.id, expiresAt: null });
     expect(code(await remove(keyed.id))).toBe('409 connection_in_use');
 

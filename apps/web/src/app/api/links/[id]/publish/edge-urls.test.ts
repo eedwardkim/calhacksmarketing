@@ -206,5 +206,8 @@ describe('a fallback', () => {
   it('is refused without any destination, and survives a broken one', () => {
     expect(fallback(`${ORIGIN}/apply`, [])).toBe('path_not_allowed');
     expect(fallback(`${ORIGIN}/apply`, [{ ...own, base_url: 'none' }, own])).toBe('allowed');
+    const forwarding = destination({ allowed_path_prefixes: [], landing_url_pattern: `${ORIGIN}/welcome?next=/x` });
+    expect(fallback(`${ORIGIN}/apply`, [forwarding, own])).toBe('allowed');
+    expect(fallback(`${ORIGIN}/welcome`, [forwarding])).toBe('path_not_allowed');
   });
 });

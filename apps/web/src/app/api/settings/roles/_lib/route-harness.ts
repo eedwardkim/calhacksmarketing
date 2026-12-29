@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { createAuthGuardPort, createRateLimitPort } from '@waggle/auth';
 import { type AuthHarness, createAuthHarness, syntheticKeyring } from '@waggle/auth/testing/harness';
 import { createTestSession } from '@waggle/auth/testing/session';
-import { createConnectorRegistry } from '@waggle/connector-sdk';
+import { createConnectorRegistry, createDeliveryWebhookRegistry } from '@waggle/connector-sdk';
+import { sendgridDeliveryWebhook } from '@waggle/connectors-sendgrid';
 import type { VaultPort } from '@waggle/contracts/ports';
 import { createSyntheticVaults } from '@waggle/vault/testing';
 import type { ApiKeyRouteDeps } from '../../api-keys/handlers';
@@ -36,6 +37,7 @@ export async function createRouteHarness(templateDatabase: string): Promise<Rout
       rateLimit: createRateLimitPort(base),
       appOrigin: base.env.BETTER_AUTH_URL,
       connectors: createConnectorRegistry([]),
+      deliveryWebhooks: createDeliveryWebhookRegistry([sendgridDeliveryWebhook]),
       vault: vaults.web,
       wrapKeyVersion: WRAP_KID,
       signingKeyring: syntheticKeyring(),

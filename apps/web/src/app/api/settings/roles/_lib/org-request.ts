@@ -145,6 +145,7 @@ const RULES: Record<AdminRuleCode, [status: number, message: string]> = {
   unknown_program: [422, 'That program does not exist in this organization.'],
   unknown_connection: [422, 'That connection does not exist in this organization.'],
   connection_unusable: [422, 'That connection is disabled or belongs to another program.'],
+  connection_not_ingest_capable: [422, 'That connection cannot receive conversion events.'],
   connector_required: [422, 'An ingest key needs a connection.'],
   not_found: [404, 'This item does not exist.'],
 };

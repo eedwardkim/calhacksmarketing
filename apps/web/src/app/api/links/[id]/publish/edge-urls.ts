@@ -36,10 +36,19 @@ export function assertFallbackAllowed(fallback: string, destinations: readonly E
   const isApproved = destinations.some(
     (destination) =>
       originOf(destination.base_url) === url.origin &&
-      (isAllowedPath(destination, `${url.pathname}${url.search}`) || new URL(resolveUrl(destination, null)).href === url.href),
+      (isAllowedPath(destination, `${url.pathname}${url.search}`) || landingHref(destination) === url.href),
   );
   if (!isApproved) throw pathNotAllowed();
   assertNoArrivalPath(url, destinations);
+}
+
+/** Null when resolveUrl() refuses it: another destination's mistake does not block a fallback. */
+function landingHref(destination: EdgeDestination): string | null {
+  try {
+    return new URL(resolveUrl(destination, null)).href;
+  } catch {
+    return null;
+  }
 }
 
 function resolveTarget(destination: EdgeDestination, path: string | null, destinations: readonly EdgeDestination[]): string {
@@ -47,8 +56,12 @@ function resolveTarget(destination: EdgeDestination, path: string | null, destin
   if (path === null) {
     assertLandingPage(destination, origin);
   } else {
-    if (!isAllowedPath(destination, path)) throw pathNotAllowed();
-    strictUrl(`${origin}${path}`); // the text as stored, before the parser has rewritten any of it
+    const raw = `${origin}${path}`; // the text as stored, before the parser has rewritten any of it
+    const checked = checkDestinationUrl(raw);
+    // isAllowedPath() refuses a next parameter as well, but that is an unsafe address and not a wrong prefix.
+    const forwards = !checked.ok && checked.reason === 'nested_next';
+    if (!forwards && !isAllowedPath(destination, path)) throw pathNotAllowed();
+    strictUrl(raw);
   }
   if (destination.arrival_url_pattern !== null && arrivalFolder(destination) === null) throw pathNotAllowed();
   const resolved = resolveUrl(destination, path);

@@ -129,6 +129,12 @@ const gitSha = z
   .transform((sha) => sha || undefined)
   .optional();
 
+/** Not a secret. Templates pass every variable they know, so one that is not set arrives as an empty value. */
+const optionalUuid = z
+  .union([UuidSchema.transform((value) => value.toLowerCase()), z.literal('')])
+  .transform((value) => value || undefined)
+  .optional();
+
 const ledgerLocationShape = {
   ERASURE_LEDGER_BACKEND: ErasureLedgerBackendSchema,
   ERASURE_LEDGER_AUTH_MODE: ErasureLedgerAuthModeSchema,
@@ -149,6 +155,17 @@ function requireLedgerLocation(env: LedgerLocation, ctx: z.RefinementCtx): void 
   for (const name of LEDGER_LOCATION_VARS[env.ERASURE_LEDGER_BACKEND]) {
     if (env[name] === undefined) ctx.addIssue({ code: 'custom', ...fail('required_for_backend', [name]) });
   }
+}
+
+const INCOMPLETE_BINDING_VARS = ['INCOMPLETE_ALLOWED_ORG_ID', 'INCOMPLETE_ALLOWED_CONNECTION_ID'] as const;
+
+/** Both name the one connection that may use the global /incomplete origin (§4.3). Half a binding is a mistake. */
+function requireIncompleteBindingPair(env: Partial<Record<(typeof INCOMPLETE_BINDING_VARS)[number], string | undefined>>, ctx: z.RefinementCtx): void {
+  // Refinements also run after a failed format check. Those variables are reported already.
+  if (ctx.issues.some((issue) => (INCOMPLETE_BINDING_VARS as readonly unknown[]).includes(issue.path?.[0]))) return;
+  const missing = INCOMPLETE_BINDING_VARS.filter((name) => env[name] === undefined);
+  if (missing.length !== 1) return;
+  ctx.addIssue({ code: 'custom', ...fail('incomplete_binding_pair_incomplete', missing) });
 }
 
 interface WrapKeyVars {
@@ -214,11 +231,16 @@ export const WebEnvSchema = z
     CLOUDFLARE_API_TOKEN: text,
     CLOUDFLARE_KV_NAMESPACE_ID: text,
     INCOMPLETE_ORIGIN_URL: httpUrl,
+    INCOMPLETE_ALLOWED_ORG_ID: optionalUuid,
+    INCOMPLETE_ALLOWED_CONNECTION_ID: optionalUuid,
     INCOMPLETE_SERVICE_TOKEN: text,
     INCOMPLETE_ASSERTION_KID: text,
     INCOMPLETE_ASSERTION_PRIVATE_KEY_B64: Key32B64Schema,
   })
-  .superRefine(requireLedgerLocation);
+  .superRefine((env, ctx) => {
+    requireLedgerLocation(env, ctx);
+    requireIncompleteBindingPair(env, ctx);
+  });
 
 export const WorkerEnvSchema = z
   .object({

@@ -5,11 +5,14 @@ import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { openSigningSecret, verifyApiKey } from './api-key';
 import { createApiKey, type CreateApiKeyInput, listApiKeys, revokeApiKey } from './api-key-admin';
-import { type AuthHarness, createAuthHarness, syntheticKeyring } from './testing/harness';
+import { type AuthHarness, CONVERSION_MANIFEST, createAuthHarness, syntheticKeyring } from './testing/harness';
 
 let h: AuthHarness;
 const keyring = syntheticKeyring();
-beforeAll(async () => { h = await createAuthHarness(inject('templateDatabase')); });
+beforeAll(async () => {
+  h = await createAuthHarness(inject('templateDatabase'));
+  for (const tenant of [h.a, h.b]) await h.setManifest(tenant, CONVERSION_MANIFEST);
+});
 afterAll(() => h?.close());
 
 const create = (input: Partial<CreateApiKeyInput> = {}) =>
@@ -80,6 +83,22 @@ describe('api keys', () => {
       `insert into program (org_id, id, slug, name, timezone, currency, audience_age_policy) values ($1, $2, 'second', 'Second', 'UTC', 'USD', 'adult_18_plus')`, [h.a.orgId, programId]));
     await expect(create({ programId })).rejects.toMatchObject({ code: 'connection_unusable' });
     expect((await create({ scope: 'query', connectorId: null, programId })).key.program_id).toBe(programId);
+  });
+
+  it.each([
+    ['only provider data', { ...CONVERSION_MANIFEST, data_provenance_class: 'platform_reported' }],
+    ['a damaged manifest', { supports_arrival_logging: true }],
+  ])('refuses an ingest key, and no other, for a connection with %s', async (_, manifest) => {
+    const rows = async () => [await withTenantTx(h.db, h.a.orgId, (trx) => listApiKeys(trx, h.a.orgId)), await h.auditOf(h.a)];
+    const before = await rows();
+    await h.setManifest(h.a, manifest);
+    try {
+      await expect(create()).rejects.toMatchObject({ code: 'connection_not_ingest_capable' });
+      expect(await rows()).toEqual(before);
+      expect((await create({ scope: 'registry' })).key.connector_id).toBe(h.a.connectionId);
+    } finally {
+      await h.setManifest(h.a, CONVERSION_MANIFEST);
+    }
   });
 
   it('has no edge_ingest scope at any layer', async () => {

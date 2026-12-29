@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { SENDGRID_CONNECTOR_TYPE } from '@waggle/connectors-sendgrid';
+import type { DeliveryWebhookDefinition } from '@waggle/connector-sdk';
+import { sendgridDeliveryWebhook } from '@waggle/connectors-sendgrid';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../../lib/errors';
 import { assertConfigAllowed, type ConnectionConfig, mergeConfig } from './config';
@@ -11,9 +12,9 @@ const resolve = async (hostname: string) => {
   return found;
 };
 const withCredentials = Object.assign(new URL('https://api.example.invalid/'), { username: 'u', password: 'p' });
-async function check(config: ConnectionConfig, type = 'webhook-generic'): Promise<string> {
+async function check(config: ConnectionConfig, deliveryWebhook?: DeliveryWebhookDefinition): Promise<string> {
   try {
-    await assertConfigAllowed(type, config, resolve);
+    await assertConfigAllowed(deliveryWebhook, config, resolve);
     return 'ok';
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
@@ -48,9 +49,10 @@ describe('assertConfigAllowed', () => {
     const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
     const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
     const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ type: 'spki', format: 'pem' }).toString();
-    expect(await check({ sendgrid_public_key_pem: pem, allowed_categories: ['spring'] }, SENDGRID_CONNECTOR_TYPE)).toBe('ok');
-    for (const value of ['nonsense', rsa, privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()]) {
-      expect(await check({ sendgrid_public_key_pem: value }, SENDGRID_CONNECTOR_TYPE)).toBe('invalid_config');
+    expect(await check({ sendgrid_public_key_pem: pem, allowed_categories: ['spring'] }, sendgridDeliveryWebhook)).toBe('ok');
+    const otherCurves = ['secp384r1', 'secp256k1'].map((namedCurve) => generateKeyPairSync('ec', { namedCurve }).publicKey.export({ type: 'spki', format: 'pem' }).toString());
+    for (const value of ['nonsense', rsa, ...otherCurves, privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()]) {
+      expect(await check({ sendgrid_public_key_pem: value }, sendgridDeliveryWebhook)).toBe('invalid_config');
     }
     expect(await check({ note: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString() })).toBe('config_contains_secret');
   });

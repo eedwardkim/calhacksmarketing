@@ -1,13 +1,13 @@
 import { AdminRuleError, recordAudit } from '@waggle/auth';
 import {
-  assertProgramModeAllowed, assertStagesSupported, ConnectorRuleError, type FrozenConnectorManifest, readStoredManifest, requiresProgramBinding,
+  assertProgramModeAllowed, assertStagesSupported, ConnectorRuleError, type DeliveryWebhookDefinition, forcesM0, type FrozenConnectorManifest,
+  readStoredManifest, requiresProgramBinding,
 } from '@waggle/connector-sdk';
 import type { ConnectionSettings } from '@waggle/contracts/dtos';
 import type { VaultPort } from '@waggle/contracts/ports';
 import type { Database, TenantTx } from '@waggle/db';
 import type { Selectable } from 'kysely';
 import { ApiError } from '../../../../lib/errors';
-import { isDeliveryWebhook } from './config';
 
 export type ConnectionRow = Selectable<Database['connection']>;
 
@@ -59,16 +59,19 @@ export async function loadConnection(trx: TenantTx, orgId: string, id: string): 
 
 /** Whether a connection with these capabilities may serve this program (V3 §2.4). */
 export async function assertProgramFit(
-  trx: TenantTx, orgId: string, { programId, connectorType, manifest }: { programId: string | null; connectorType: string; manifest: FrozenConnectorManifest },
+  trx: TenantTx, orgId: string,
+  { programId, manifest, deliveryWebhook }: { programId: string | null; manifest: FrozenConnectorManifest; deliveryWebhook: DeliveryWebhookDefinition | undefined },
 ): Promise<void> {
   if (programId === null) {
-    if (requiresProgramBinding(manifest) || isDeliveryWebhook(connectorType)) {
+    // An age lock without a program would lock nothing.
+    if (requiresProgramBinding(manifest) || forcesM0(manifest) || deliveryWebhook?.requiresProgramBinding) {
       throw new ApiError(422, 'program_required', 'This connection has to be assigned to a program.');
     }
     return;
   }
-  const program = await trx
-    .selectFrom('program').select(['privacy_mode', 'cookie_mode']).where('org_id', '=', orgId).where('id', '=', programId).executeTakeFirst();
+  const modes = trx.selectFrom('program').select(['privacy_mode', 'cookie_mode']).where('org_id', '=', orgId).where('id', '=', programId);
+  // Locked, so that a mode change of the program waits for this connection to be stored, or this one for the mode.
+  const program = await (forcesM0(manifest) ? modes.forShare() : modes).executeTakeFirst();
   if (!program) throw new AdminRuleError('unknown_program');
   const stages = await trx
     .selectFrom('program_stage').select(['key', 'is_decision_blind', 'is_repeatable']).where('org_id', '=', orgId).where('program_id', '=', programId).execute();

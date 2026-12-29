@@ -1,5 +1,5 @@
 import { recordAudit, ROLE_ADMINS } from '@waggle/auth';
-import { type ConnectorRegistry, DISABLED_MANIFEST, type HostResolver, readStoredManifest } from '@waggle/connector-sdk';
+import { type ConnectorRegistry, type DeliveryWebhookRegistry, DISABLED_MANIFEST, type HostResolver, readStoredManifest } from '@waggle/connector-sdk';
 import { ConnectionSettingsSchema } from '@waggle/contracts/dtos';
 import { ConnectorCapabilityManifestSchema } from '@waggle/contracts/manifest';
 import { UuidSchema } from '@waggle/contracts/primitives';
@@ -17,12 +17,13 @@ import { assertProgramFit, loadConnection, loadConnections, lockConnection, type
 
 export interface ConnectionRouteDeps extends OrgRouteDeps, SecretSealer {
   connectors: ConnectorRegistry;
+  deliveryWebhooks: DeliveryWebhookRegistry;
   resolveHost: HostResolver;
 }
 
 export function connectionRouteDeps(): ConnectionRouteDeps {
-  const { connectors, vault } = getContainer();
-  return { ...orgRouteDeps(), connectors, vault, wrapKeyVersion: getWebEnv().VAULT_WRAP_PUBLIC_KID, resolveHost: systemResolver };
+  const { connectors, deliveryWebhooks, vault } = getContainer();
+  return { ...orgRouteDeps(), connectors, deliveryWebhooks, vault, wrapKeyVersion: getWebEnv().VAULT_WRAP_PUBLIC_KID, resolveHost: systemResolver };
 }
 
 export const ConnectionListSchema = z.strictObject({ items: z.array(ConnectionSettingsSchema) });
@@ -75,13 +76,14 @@ export async function postConnection({ req, orgId, userId, assertFreshSignIn }: 
   const body = await readJson(req, CreateBodySchema);
   const { connector_type, program_id } = body;
   const manifest = body.capability_manifest ?? deps.connectors.lookup(connector_type) ?? DISABLED_MANIFEST;
-  assertWithinRegistered(deps.connectors, connector_type, manifest);
+  assertWithinRegistered(deps, connector_type, manifest);
+  const deliveryWebhook = deps.deliveryWebhooks.lookup(connector_type);
   const config = mergeConfig({}, body.config);
-  await assertConfigAllowed(connector_type, config, deps.resolveHost); // before the transaction: DNS must not hold a connection
+  await assertConfigAllowed(deliveryWebhook, config, deps.resolveHost); // before the transaction: DNS must not hold a connection
 
   const id = uuidv7();
   const created = await withTenantTx(deps.db, orgId, async (trx) => {
-    await assertProgramFit(trx, orgId, { programId: program_id, connectorType: connector_type, manifest });
+    await assertProgramFit(trx, orgId, { programId: program_id, manifest, deliveryWebhook });
     await trx.insertInto('connection').values({
       org_id: orgId, id, program_id, connector_type, display_name: body.display_name,
       capability_manifest_json: { ...manifest }, config_json: config, status: 'pending',
@@ -106,7 +108,7 @@ export async function patchConnection({ req, params, orgId, userId, assertFreshS
   const { config: configPatch, capability_manifest, ...columns } = await readJson(req, PatchBodySchema);
   if (configPatch) {
     const { connector_type } = await withTenantTx(deps.db, orgId, (trx) => loadConnection(trx, orgId, id));
-    await assertConfigAllowed(connector_type, mergeConfig({}, configPatch), deps.resolveHost);
+    await assertConfigAllowed(deps.deliveryWebhooks.lookup(connector_type), mergeConfig({}, configPatch), deps.resolveHost);
   }
 
   const updated = await withTenantTx(deps.db, orgId, async (trx) => {
@@ -119,9 +121,9 @@ export async function patchConnection({ req, params, orgId, userId, assertFreshS
         throw new ApiError(409, 'invalid_capability_manifest', 'The capabilities of this connection are damaged. Set them again first.');
       }
       // The stored manifest as well: one that claims too much has to be repaired before the connection is used.
-      assertWithinRegistered(deps.connectors, current.connector_type, manifest);
+      assertWithinRegistered(deps, current.connector_type, manifest);
       const programId = columns.program_id === undefined ? current.program_id : columns.program_id;
-      await assertProgramFit(trx, orgId, { programId, connectorType: current.connector_type, manifest });
+      await assertProgramFit(trx, orgId, { programId, manifest, deliveryWebhook: deps.deliveryWebhooks.lookup(current.connector_type) });
     }
     const manifestKeys = changedManifestKeys(stored.manifest, manifest);
     const configKeys = configKeyChanges(current.config_json, configPatch ?? {});

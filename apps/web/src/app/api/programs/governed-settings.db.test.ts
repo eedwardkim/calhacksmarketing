@@ -1,4 +1,5 @@
 import { assignRole } from '@waggle/auth';
+import { createConnectorRegistry, createDeliveryWebhookRegistry, DISABLED_MANIFEST } from '@waggle/connector-sdk';
 import { STEP_UP_MUTATION_MAX_AGE_S } from '@waggle/contracts/constants';
 import { ApiErrorDtoSchema } from '@waggle/contracts/dtos';
 import type { Role } from '@waggle/contracts/enums';
@@ -7,6 +8,9 @@ import { sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overlapping } from '../links/testing';
+import { type ConnectionRouteDeps, postConnection } from '../settings/connections/handlers';
+import { assertProgramFit, lockConnection } from '../settings/connections/store';
+import { orgRoute } from '../settings/roles/_lib/org-request';
 import { call, createHarness, type Harness, idOf, TENANTS } from './_shared/testing';
 import { createProgramHandlers } from './handlers';
 
@@ -133,7 +137,7 @@ it('writes one entry of each kind when both change together', async () => {
 
 it('rolls back the change and its audit entry when another field of the request is refused', async () => {
   const [id, other] = [await newProgram(M0), await newProgram(M0)];
-  await expectRefused(id, M0, await patch(id, { privacy_mode: 'M1', review_window_active: true, slug: `p-${other}` }), 409);
+  await expectRefused(id, M0, await patch(id, { privacy_mode: 'M1', slug: `p-${other}` }), 409, 'slug_taken');
 });
 
 it('leaves ordinary settings editable 301 s after sign-in', async () => {
@@ -185,6 +189,160 @@ describe('combinations the schema forbids', () => {
     expect(await create({ audience_age_policy: UNDER_18 }, { role: 'admin', signedInSecondsAgo: 300 })).toMatchObject({
       status: 201, body: { privacy_mode: 'M0', cookie_mode: 'off', audience_age_policy: UNDER_18, review_window_active: false },
     });
+  });
+});
+
+describe('a connection for a minor audience', () => {
+  const MINORS = { ...DISABLED_MANIFEST, audience_age_policy: 'under_18_forced_m0' as const };
+  const DAMAGED = { audience_age_policy: 'adult_18_plus' };
+  const LOCKED = 'under_18_requires_m0';
+
+  async function bind(program_id: string | null, manifest: object, status = 'active'): Promise<string> {
+    const id = uuidv7();
+    await harness.sql(ORG, `insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, 'custom', 'Synthetic', $4, $5)`,
+      [ORG, id, program_id, JSON.stringify(manifest), status]);
+    return id;
+  }
+
+  describe.each([['that says so', MINORS], ['whose manifest is damaged', DAMAGED]])('%s', (_, manifest) => {
+    it.each(['pending', 'active', 'error'])('keeps its program at M0 while it is %s', async (status) => {
+      const id = await newProgram(M0);
+      await bind(id, manifest, status);
+      await expectRefused(id, M0, await patch(id, { privacy_mode: 'M1' }), 422, LOCKED);
+      await expectRefused(id, M0, await patch(id, { privacy_mode: 'M2', cookie_mode: 'on' }), 422, LOCKED);
+    });
+
+    it('leaves everything but the mode alone', async () => {
+      const id = await newProgram(M0);
+      await bind(id, manifest);
+      expect((await patch(id, { name: 'Renamed' })).status).toBe(200);
+      expect((await patch(id, { audience_age_policy: 'adult_18_plus' })).status).toBe(200);
+      expect((await patch(id, { privacy_mode: 'M0', cookie_mode: 'off' })).status).toBe(200);
+    });
+
+    it('lets a program that is already in another mode only return to M0', async () => {
+      const id = await newProgram(M2);
+      await bind(id, manifest);
+      await expectRefused(id, M2, await patch(id, { cookie_mode: 'on' }), 422, LOCKED);
+      await expectRefused(id, M2, await patch(id, { privacy_mode: 'M1', cookie_mode: 'off' }), 422, LOCKED);
+      expect((await patch(id, { name: 'Renamed' })).status).toBe(200);
+      expect((await patch(id, { privacy_mode: 'M0', cookie_mode: 'off' })).status).toBe(200);
+    });
+
+    it('locks nothing once it is disabled, for another program, or without one', async () => {
+      const id = await newProgram(M0);
+      await bind(id, manifest, 'disabled');
+      await bind(await newProgram(M0), manifest);
+      const unbound = await bind(null, manifest);
+      expect((await patch(id, { privacy_mode: 'M1' })).status).toBe(200);
+      await harness.sql(ORG, 'delete from connection where id = $1', [unbound]);
+    });
+  });
+
+  it('locks its program even when another connection does not', async () => {
+    const id = await newProgram(M0);
+    await bind(id, DISABLED_MANIFEST);
+    expect((await patch(id, { privacy_mode: 'M1' })).status).toBe(200);
+    expect((await patch(id, { privacy_mode: 'M0' })).status).toBe(200);
+    await bind(id, MINORS);
+    expect(await patch(id, { privacy_mode: 'M1' })).toMatchObject({ status: 422, body: { error: { code: LOCKED } } });
+  });
+
+  // The real route, on the same database and with the same callers as the program route.
+  const connect = (programId: string) => {
+    const unused = () => Promise.reject(new Error('not part of this test'));
+    const deps: ConnectionRouteDeps = {
+      ...harness.deps, rateLimit: { consume: unused }, vault: { encryptSecret: unused }, wrapKeyVersion: 1, resolveHost: unused,
+      appOrigin: 'https://waggle.example.invalid', connectors: createConnectorRegistry([]), deliveryWebhooks: createDeliveryWebhookRegistry([]),
+    };
+    return call(orgRoute<ConnectionRouteDeps, unknown>(() => deps, postConnection), {
+      query: { org_id: ORG }, body: { connector_type: 'custom', display_name: 'Synthetic', program_id: programId, capability_manifest: MINORS },
+    });
+  };
+  const connectionsOf = (programId: string) => harness.sql(ORG, 'select id from connection where program_id = $1', [programId]);
+  const blocked = (count: number) => vi.waitFor(async () => {
+    const [waiting] = await harness.sql<{ n: number }>(ORG, `
+      select count(distinct l.pid)::int as n from pg_locks l join pg_stat_activity a using (pid) where not l.granted and a.datname = current_database()`);
+    expect(waiting?.n).toBe(count);
+  }, { timeout: 10_000, interval: 25 });
+
+  /** Stops `first` right before its audit entry, its last write, starts `second`, and then lets both finish. */
+  async function inOrder<A, B>(first: () => Promise<A>, second: () => Promise<B>): Promise<[A, B]> {
+    const GATE = 7_001;
+    await harness.sql(ORG, `
+      create function wait_at_gate() returns trigger language plpgsql as $$ begin perform pg_advisory_xact_lock_shared(${GATE}); return new; end $$;
+      create trigger wait_at_gate before insert on audit_log for each row execute function wait_at_gate()`);
+    try {
+      const { pending } = await withTenantTx(harness.db, ORG, async (trx) => {
+        await sql`select pg_advisory_xact_lock(${GATE}::bigint)`.execute(trx);
+        const one = first();
+        await blocked(1);
+        const two = second();
+        await blocked(2);
+        return { pending: Promise.all([one, two]) };
+      });
+      return await pending;
+    } finally {
+      await harness.sql(ORG, 'drop function wait_at_gate() cascade');
+    }
+  }
+
+  it('is seen by a mode change that waited for it', async () => {
+    const id = await newProgram(M0);
+    const [connection, mode] = await inOrder(() => connect(id), () => patch(id, { privacy_mode: 'M1' }));
+    expect(connection.status).toBe(201);
+    await expectRefused(id, M0, mode, 422, LOCKED);
+    expect(await connectionsOf(id)).toHaveLength(1);
+  });
+
+  it('sees a mode change that it waited for', async () => {
+    const id = await newProgram(M0);
+    const [mode, connection] = await inOrder(() => patch(id, { privacy_mode: 'M1' }), () => connect(id));
+    expect(mode.status).toBe(200);
+    expect(connection).toMatchObject({ status: 409, body: { error: { code: LOCKED } } });
+    expect(await stored(id)).toEqual(M1);
+    expect(await connectionsOf(id)).toEqual([]);
+  });
+
+  // An edit locks the connection and then its program. The foreign key check of a delete goes the other way.
+  it('can be edited while somebody tries to delete its program', async () => {
+    const id = await newProgram(M0);
+    const connectionId = await bind(id, MINORS);
+    const { pending } = await withTenantTx(harness.db, ORG, async (trx) => {
+      await lockConnection(trx, ORG, connectionId);
+      const removal = call(createProgramHandlers(harness.deps).item.DELETE, { id, caller: { tenant: 'hive', role: 'owner' } });
+      await blocked(1);
+      await sql`set local lock_timeout = '500ms'`.execute(trx); // shorter than deadlock_timeout
+      await assertProgramFit(trx, ORG, { programId: id, manifest: MINORS, deliveryWebhook: undefined });
+      return { pending: removal };
+    });
+    expect(await pending).toMatchObject({ status: 409, body: { error: { code: 'in_use' } } });
+  });
+});
+
+describe('changing the slug and opening the review window', () => {
+  const slugOf = async (id: string) => (await harness.sql(ORG, 'select slug from program where id = $1', [id]))[0]?.slug;
+  const REFUSED = 'slug_change_with_review_window';
+
+  it('is refused in one request, and nothing of it is stored', async () => {
+    const id = await newProgram(M0);
+    await expectRefused(id, M0, await patch(id, { slug: `q-${id}`, review_window_active: true }), 422, REFUSED);
+    await expectRefused(id, M0, await patch(id, { slug: `q-${id}`, review_window_active: true, privacy_mode: 'M1', name: 'Renamed' }), 422, REFUSED);
+    expect(await slugOf(id)).toBe(`p-${id}`);
+  });
+
+  it('works in two requests, in either order', async () => {
+    const [first, second] = [await newProgram(M0), await newProgram(M0)];
+    for (const body of [{ slug: `q-${first}` }, { review_window_active: true }]) expect((await patch(first, body)).status).toBe(200);
+    for (const body of [{ review_window_active: true }, { slug: `q-${second}` }]) expect((await patch(second, body)).status).toBe(200);
+    for (const id of [first, second]) expect([await slugOf(id), await stored(id)]).toEqual([`q-${id}`, { ...M0, review_window_active: true }]);
+  });
+
+  it('is only about a slug that changes and a window that opens', async () => {
+    const id = await newProgram(M0);
+    expect((await patch(id, { slug: `p-${id}`, review_window_active: true })).status).toBe(200);
+    expect((await patch(id, { slug: `q-${id}`, review_window_active: true })).status).toBe(200);
+    expect((await patch(id, { slug: `r-${id}`, review_window_active: false })).status).toBe(200);
   });
 });
 

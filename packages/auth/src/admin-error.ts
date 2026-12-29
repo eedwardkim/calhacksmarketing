@@ -6,6 +6,7 @@ export type AdminRuleCode =
   | 'unknown_program'
   | 'unknown_connection'
   | 'connection_unusable'
+  | 'connection_not_ingest_capable'
   | 'connector_required'
   | 'not_found';
 

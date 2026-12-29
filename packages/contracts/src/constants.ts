@@ -83,6 +83,7 @@ export const STEP_UP_MUTATION_MAX_AGE_S = 300;
 export const EXPORT_STEP_UP_MAX_AGE_S = 900;
 
 // Retention
+export const ATTRIBUTION_RUN_PURGE_DAYS = 30; // superseded and failed runs only, never the active one (§5.4)
 export const LINKEDIN_ORG_TTL_D = 56;
 export const LINKEDIN_POST_TTL_D = 180;
 export const LINKEDIN_PAGE_TTL_D = 365;

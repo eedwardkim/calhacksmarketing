@@ -1,4 +1,9 @@
 import { openSigningSecret, verifyApiKey } from '@waggle/auth';
+import { CONVERSION_MANIFEST } from '@waggle/auth/testing/harness';
+import { DISABLED_MANIFEST } from '@waggle/connector-sdk';
+import { SENDGRID_CONNECTOR_TYPE } from '@waggle/connectors-sendgrid';
+import { inTenant } from '@waggle/db/testing/seed';
+import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { orgRoute } from '../roles/_lib/org-request';
 import { createRouteHarness, type RouteHarness, send } from '../roles/_lib/route-harness';
@@ -10,6 +15,7 @@ beforeAll(async () => {
   h = await createRouteHarness(inject('templateDatabase'));
   await h.setRoles(h.a, h.a.userId, { member: 'admin' });
   cookie = await h.cookieFor(h.a.userId);
+  await h.setManifest(h.a, CONVERSION_MANIFEST);
 });
 afterAll(() => h?.close());
 const GET = orgRoute(() => h.deps, getApiKeys);
@@ -57,6 +63,23 @@ describe('/api/settings/api-keys', () => {
     [{ scope: 'query', program_id: '01940000-0000-7000-8000-00000000dead' }, '422 unknown_program'],
   ])('refuses %j', async (body, expected) => {
     expect(code(await send(POST, { cookie, body }))).toBe(expected);
+  });
+
+  it.each([
+    ['a delivery webhook', SENDGRID_CONNECTOR_TYPE, DISABLED_MANIFEST],
+    ['an all-off manifest', 'metrics-api', DISABLED_MANIFEST],
+    ['a damaged manifest', 'metrics-api', { supports_arrival_logging: true }],
+  ])('refuses an ingest key for a connection with %s, but not a registry key', async (_, connectorType, manifest) => {
+    const connector_id = uuidv7();
+    const inA = (text: string, values: unknown[] = []) => inTenant(h.migrator, h.a.orgId, async () => (await h.migrator.query(text, values)).rows);
+    await inA(`insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, $4, 'Synthetic', $5, 'active')`,
+      [h.a.orgId, connector_id, h.a.programId, connectorType, JSON.stringify(manifest)]);
+    const written = () => inA('select (select count(*)::int from api_key) as keys, (select count(*)::int from audit_log) as entries');
+    const before = await written();
+    const refused = await send(POST, { cookie, body: { scope: 'ingest', connector_id, program_id: h.a.programId } });
+    expect(code(refused)).toBe('422 connection_not_ingest_capable');
+    expect(await written()).toEqual(before);
+    expect(code(await send(POST, { cookie, body: { scope: 'registry', connector_id, program_id: h.a.programId } }))).toBe('201 ok');
   });
 
   it('answers a foreign connection exactly like a missing one', async () => {

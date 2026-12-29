@@ -112,6 +112,7 @@ export function lockProgramMode(manifest: FrozenConnectorManifest, requested: Re
     : { privacy_mode: requested.privacy_mode, cookie_mode: requested.cookie_mode };
 }
 
-function forcesM0(manifest: FrozenConnectorManifest): boolean {
+/** Whether a program with such a connection has to stay at M0 with cookies off (V3 §2.4). */
+export function forcesM0(manifest: FrozenConnectorManifest): boolean {
   return manifest.audience_age_policy === 'under_18_forced_m0';
 }

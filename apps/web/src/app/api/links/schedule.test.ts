@@ -68,7 +68,7 @@ describe('completeSchedule', () => {
 });
 
 describe('allowed_path_prefixes', () => {
-  it.each(['/apply', '/apply/', '/apply/partners', '/apply?wave=1', '/apply/partners?next=/other', '/events/launch'])('accepts %j', (path) => {
+  it.each(['/apply', '/apply/', '/apply/partners', '/apply?wave=1', '/events/launch'])('accepts %j', (path) => {
     expect(isAllowedPath(own, path)).toBe(true);
     const { open } = completeSchedule({ open: { destination_id: OWN, path_override: path } }, OWN, approved);
     expect(open.path_override).toBe(path);
@@ -104,7 +104,36 @@ describe('allowed_path_prefixes', () => {
   );
 
   it('still accepts an encoded separator in the query, which no path check reads', () => {
-    expect(isAllowedPath(own, '/apply?next=%2Fpartners')).toBe(true);
+    expect(isAllowedPath(own, '/apply?tab=%2Fpartners')).toBe(true);
+  });
+
+  it.each([
+    '/apply/partners?next=/other', '/apply?next=%2Fpartners', '/apply?NEXT=https://evil.example.invalid', '/apply?%6eext=/other', '/apply?next', '/apply?a=1&next=',
+  ])('refuses a page that would forward to another one: %s', (path) => {
+    expect(isAllowedPath(own, path)).toBe(false);
+    expect(refusal(() => completeSchedule({ open: { destination_id: OWN, path_override: path } }, OWN, approved))).toMatchObject({ status: 422, code: 'path_not_allowed' });
+    // A row that was stored before this check.
+    expect(refusal(() => resolveUrl(own, path))).toMatchObject({ status: 422, code: 'path_not_allowed' });
+  });
+
+  describe.each([['with', ['/apply']], ['without', []]])('a landing page that forwards, %s allowed prefixes', (_, allowed_path_prefixes) => {
+    const forwarding = 'https://origin.example.invalid/apply?next=https://evil.example.invalid';
+    const landing = { ...own, allowed_path_prefixes, landing_url_pattern: forwarding };
+
+    it('is refused for a schedule and for a direct link, instead of falling back to the base URL', () => {
+      const notAllowed = { status: 422, code: 'path_not_allowed' };
+      const rows = new Map([[OWN, landing], [OTHER, other]]);
+      expect(refusal(() => completeSchedule({ open: { destination_id: OWN, path_override: null } }, OWN, rows))).toMatchObject(notAllowed);
+      // Also as the target of a state that nobody named.
+      expect(refusal(() => completeSchedule({ open: { destination_id: OTHER, path_override: '/tickets' } }, OWN, rows))).toMatchObject(notAllowed);
+      expect(refusal(() => resolveUrl(landing, null))).toMatchObject(notAllowed);
+    });
+
+    it('is refused as the base URL too, but not behind a placeholder that nobody lands on', () => {
+      const base_url = 'https://origin.example.invalid/?next=/other';
+      expect(refusal(() => resolveUrl({ ...landing, base_url, landing_url_pattern: null }, null))).toMatchObject({ status: 422, code: 'path_not_allowed' });
+      expect(resolveUrl({ ...landing, landing_url_pattern: `${forwarding}{ref}` }, null)).toBe(own.base_url);
+    });
   });
 
   it('allows no path at all for a destination without prefixes', () => {

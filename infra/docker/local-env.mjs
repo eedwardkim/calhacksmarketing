@@ -58,6 +58,9 @@ const variables = {
   CLOUDFLARE_API_TOKEN: token(),
   CLOUDFLARE_KV_NAMESPACE_ID: 'local-placeholder',
   INCOMPLETE_ORIGIN_URL: 'https://origin.example.invalid',
+  // Empty on purpose: no organization may use the origin until somebody binds one.
+  INCOMPLETE_ALLOWED_ORG_ID: '',
+  INCOMPLETE_ALLOWED_CONNECTION_ID: '',
   INCOMPLETE_SERVICE_TOKEN: token(),
   INCOMPLETE_ASSERTION_KID: 1,
   INCOMPLETE_ASSERTION_PRIVATE_KEY_B64: key32(),

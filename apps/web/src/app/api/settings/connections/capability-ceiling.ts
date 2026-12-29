@@ -1,18 +1,27 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { ConnectorRegistry, FrozenConnectorManifest } from '@waggle/connector-sdk';
+import { type ConnectorRegistry, type DeliveryWebhookRegistry, DISABLED_MANIFEST, type FrozenConnectorManifest } from '@waggle/connector-sdk';
 import type { AudienceAgePolicy } from '@waggle/contracts/enums';
 import { ApiError } from '../../../../lib/errors';
 
 /** A higher rank protects more. */
 const AGE_POLICY_RANK: Readonly<Record<AudienceAgePolicy, number>> = { adult_18_plus: 0, mixed_or_unknown: 1, under_18_forced_m0: 2 };
 
+export interface ConnectorTypes {
+  connectors: ConnectorRegistry;
+  deliveryWebhooks: DeliveryWebhookRegistry;
+}
+
 /**
  * A registered connector declares what it can do (V3 §2.4). A connection may switch capabilities off and
- * tighten the age policy, never the reverse. A type that is not registered has no declaration to exceed.
+ * tighten the age policy, never the reverse. A delivery webhook reports no conversions, so its connections
+ * store the all-off manifest and nothing else. A type that is not registered has no declaration to exceed.
  */
-export function assertWithinRegistered(connectors: ConnectorRegistry, connectorType: string, manifest: FrozenConnectorManifest): void {
+export function assertWithinRegistered({ connectors, deliveryWebhooks }: ConnectorTypes, connectorType: string, manifest: FrozenConnectorManifest): void {
   const registered = connectors.lookup(connectorType);
-  if (registered && !isWithin(manifest, registered)) {
+  const allowed = deliveryWebhooks.lookup(connectorType)
+    ? isDeepStrictEqual(manifest, DISABLED_MANIFEST)
+    : !registered || isWithin(manifest, registered);
+  if (!allowed) {
     throw new ApiError(422, 'capability_widening_forbidden', 'These capabilities go beyond what this connector offers. Set them again within its limits.');
   }
 }

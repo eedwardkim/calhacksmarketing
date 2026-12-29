@@ -1,7 +1,9 @@
 import { ConnectorCapabilityManifestSchema } from '@waggle/contracts';
+import { assertConnectorType } from './connector-type';
 import { deepFreeze, type FrozenConnectorManifest } from './frozen-manifest';
 
 export type { FrozenConnectorManifest } from './frozen-manifest';
+export * from './delivery-webhook';
 export * from './manifest-rules';
 export * from './outbound-url';
 
@@ -11,13 +13,9 @@ export interface ConnectorDefinition {
   readonly manifest: FrozenConnectorManifest;
 }
 
-const CONNECTOR_TYPE = /^[a-z][a-z0-9_-]{0,63}$/;
-
 /** Validates the exact 16-field manifest and freezes a copy of it. Throws on any missing or unknown field. */
 export function defineConnector(definition: ConnectorDefinition): ConnectorDefinition {
-  if (!CONNECTOR_TYPE.test(definition.connectorType)) {
-    throw new RangeError('connectorType must be a lowercase identifier of at most 64 characters');
-  }
+  assertConnectorType(definition.connectorType);
   return Object.freeze({
     connectorType: definition.connectorType,
     manifest: deepFreeze(ConnectorCapabilityManifestSchema.parse(definition.manifest)),

@@ -161,7 +161,7 @@ export function parseOutboundUrl(raw: string, { allowedHosts, allowedPathPrefixe
 }
 
 /** An allowed host must not be able to bounce the request on to another target. */
-function hasNextParam(params: URLSearchParams): boolean {
+export function hasNextParam(params: URLSearchParams): boolean {
   let found = false;
   params.forEach((_value, name) => {
     if (name.toLowerCase() === 'next') found = true;
