@@ -70,7 +70,7 @@ export interface AuditLogTable {
   actor_type: 'user' | 'api_key' | 'system';
   actor_user_id: Nullable<string>;
   actor_api_key_id: Nullable<string>;
-  action: 'incomplete.export' | 'incomplete.reminder' | 'incomplete.access_denied' | 'secret.rotated' | 'privacy_mode.changed' | 'review_window.changed' | 'role.changed' | 'role.denied' | 'erasure.requested' | 'link.retired' | 'program.state_changed' | 'cost.superseded' | 'cycle.sealed';
+  action: 'incomplete.export' | 'incomplete.reminder' | 'incomplete.access_denied' | 'secret.rotated' | 'privacy_mode.changed' | 'review_window.changed' | 'role.changed' | 'role.denied' | 'erasure.requested' | 'link.retired' | 'program.state_changed' | 'cost.superseded' | 'cycle.sealed' | 'connection.changed' | 'connection.deleted' | 'api_key.created' | 'api_key.revoked';
   target_type: string;
   target_id: string;
   row_count: Nullable<number>;

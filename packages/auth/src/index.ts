@@ -1,23 +1,11 @@
-import { createUnimplementedPort, type AuthGuardPort, type RateLimitPort, type WebEnv } from '@waggle/contracts';
-import type { Database } from '@waggle/db';
-import type { Kysely } from 'kysely';
-
+export { outreachDenial, type OutreachDenial, type ProgramAccess } from './access';
+export { AdminRuleError, type AdminRuleCode } from './admin-error';
+export * from './api-key';
+export * from './api-key-admin';
+export * from './audit';
 export { betterAuthBaseOptions, type BetterAuthBaseOptions } from './better-auth-options';
-
-export interface AuthGuardPortDeps {
-  /** The app_web pool, shared with Better Auth (V3 §5.1). */
-  db: Kysely<Database>;
-  env: Pick<WebEnv, 'BETTER_AUTH_SECRET' | 'BETTER_AUTH_URL' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET'>;
-}
-
-export function createAuthGuardPort(_deps: AuthGuardPortDeps): AuthGuardPort {
-  return createUnimplementedPort<AuthGuardPort>('AuthGuardPort', 'L1');
-}
-
-export interface RateLimitPortDeps {
-  db: Kysely<Database>;
-}
-
-export function createRateLimitPort(_deps: RateLimitPortDeps): RateLimitPort {
-  return createUnimplementedPort<RateLimitPort>('RateLimitPort', 'L1');
-}
+export { type AuthGuardPortDeps, createAuthGuardPort } from './guard';
+export * from './organizations';
+export { createRateLimitPort, type RateLimitPortDeps } from './rate-limit';
+export * from './role-assignments';
+export { handleAuthRequest, type SessionAuthDeps } from './session';

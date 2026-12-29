@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { POOL_WEB_MAX, POOL_WORKER_MAX } from './constants';
 import { ErasureLedgerAuthModeSchema, ErasureLedgerBackendSchema } from './enums';
-import { Iso8601Schema, Key32B64Schema, KidSchema, UuidSchema } from './primitives';
+import { decodeKey32, Iso8601Schema, Key32B64Schema, KidSchema, UuidSchema } from './primitives';
 
 // V3 §9.5. Each runtime parses only the variables its scope column grants it.
 
@@ -145,6 +145,35 @@ function requireLedgerLocation(env: LedgerLocation, ctx: z.RefinementCtx): void 
   }
 }
 
+interface WrapKeyVars {
+  VAULT_WRAP_PUBLIC_KEY_B64: string;
+  VAULT_WRAP_PUBLIC_KID: number;
+  VAULT_WRAP_PRIVATE_KEYS_JSON: VaultPrivateKeyring;
+}
+
+/**
+ * The key id is stored with every secret, so it must name the key that really seals it. It may differ from
+ * active_kid: during a rotation the worker holds the new key before web and worker switch to it.
+ */
+function requireWrapKeyInRing(env: WrapKeyVars, ctx: z.RefinementCtx): void {
+  // Refinements also run after a failed format check. Those variables are reported already.
+  if (ctx.issues.some((issue) => String(issue.path?.[0]).startsWith('VAULT_WRAP_'))) return;
+  const { keys } = env.VAULT_WRAP_PRIVATE_KEYS_JSON;
+  const kid = String(env.VAULT_WRAP_PUBLIC_KID);
+  const entry = Object.hasOwn(keys, kid) ? keys[kid] : undefined;
+  if (!entry) {
+    ctx.addIssue({ code: 'custom', ...fail('wrap_kid_missing', ['VAULT_WRAP_PUBLIC_KID']) });
+  } else if (!sameKey(entry.pub_b64, env.VAULT_WRAP_PUBLIC_KEY_B64)) {
+    ctx.addIssue({ code: 'custom', ...fail('wrap_pubkey_mismatch', ['VAULT_WRAP_PUBLIC_KID']) });
+  }
+}
+
+/** Compares bytes: the same key can be written in either base64 alphabet, with or without padding. */
+function sameKey(a: string, b: string): boolean {
+  const other = decodeKey32(b);
+  return decodeKey32(a).every((byte, i) => byte === other[i]);
+}
+
 const dlqLocationShape = {
   R2_DLQ_BUCKET: text,
   R2_DLQ_ENDPOINT: httpUrl,
@@ -163,6 +192,7 @@ export const WebEnvSchema = z
     GOOGLE_CLIENT_ID: text,
     GOOGLE_CLIENT_SECRET: text,
     VAULT_WRAP_PUBLIC_KEY_B64: Key32B64Schema,
+    VAULT_WRAP_PUBLIC_KID: kidText,
     INGEST_HMAC_KEYS_JSON: jsonVar(HmacKeyringSchema),
     REGISTRY_SIGNING_KID: kidText,
     REGISTRY_SIGNING_PRIVATE_KEY_B64: Key32B64Schema,
@@ -189,6 +219,7 @@ export const WorkerEnvSchema = z
     WORKER_DATABASE_URL: postgresUrl,
     WORKER_POOL_MAX: poolMax(POOL_WORKER_MAX),
     VAULT_WRAP_PUBLIC_KEY_B64: Key32B64Schema,
+    VAULT_WRAP_PUBLIC_KID: kidText,
     VAULT_WRAP_PRIVATE_KEYS_JSON: jsonVar(VaultPrivateKeyringSchema),
     MESSAGE_HASH_KEY_B64: Key32B64Schema,
     ERASURE_LEDGER_KEYS_JSON: jsonVar(HmacKeyringSchema),
@@ -201,6 +232,7 @@ export const WorkerEnvSchema = z
   })
   .superRefine((env, ctx) => {
     requireLedgerLocation(env, ctx);
+    requireWrapKeyInRing(env, ctx);
     if (env.ERASURE_LEDGER_AUTH_MODE !== 's3_keys') return;
     for (const name of ['ERASURE_LEDGER_ACCESS_KEY_ID', 'ERASURE_LEDGER_SECRET_ACCESS_KEY'] as const) {
       if (env[name] === undefined) ctx.addIssue({ code: 'custom', ...fail('required_for_s3_keys', [name]) });
