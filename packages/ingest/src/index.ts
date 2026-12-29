@@ -7,6 +7,7 @@ import type { IngestEnv } from './scope';
 import { isTombstoned } from './subjects';
 
 export { batchHttpStatus, ingestEdgeItems, ingestEventBatch } from './batch';
+export { type UnknownRefCount, UnknownRefTally, upsertUnknownRefCounts } from './edge';
 export { IngestRequestError, ProgramNotFoundError } from './errors';
 export { findProgramId, matchesEtag, registrySnapshotEtag } from './registry';
 
