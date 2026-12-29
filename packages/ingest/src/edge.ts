@@ -17,10 +17,70 @@ function isMatched(item: EdgeBatchItem): item is MatchedItem {
   return item.org_id !== null;
 }
 
+/** Hits on unknown refs of one host on one UTC day. */
+export interface UnknownRefCount {
+  hostId: string;
+  day: string;
+  hits: number;
+}
+
 /**
- * Counts the items no tenant owns: a host with an unknown code. They go to a table without tenants, because
- * any org_id written for them would be made up (V3 §4.2). Returns the result of each such item by index.
+ * Collects the items no tenant owns: a host with an unknown code. Each event_id counts once per tally, and
+ * nothing is written before upsertUnknownRefCounts.
  */
+export class UnknownRefTally {
+  private readonly seen = new Set<string>();
+  private readonly groups = new Map<string, UnknownRefCount>();
+
+  constructor(private readonly receivedAt: Date) {}
+
+  /** Null for anything but a well-formed unknown ref. ingestEdgeItem settles those. */
+  add(input: unknown): 'ok' | 'duplicate_event' | 'future_timestamp' | 'invalid_timestamp' | null {
+    const parsed = EdgeBatchItemSchema.safeParse(input);
+    if (!parsed.success || isMatched(parsed.data)) return null;
+    const item = parsed.data;
+    const problem = checkOccurredAt(item.occurred_at, this.receivedAt);
+    if (problem) return problem;
+    if (this.seen.has(item.event_id)) return 'duplicate_event';
+    this.seen.add(item.event_id);
+    // The schema allows both cases. Two spellings of one host would hit the same row twice in one statement.
+    const hostId = item.host_id.toLowerCase();
+    const day = item.occurred_at.slice(0, 10);
+    const key = `${hostId}:${day}`;
+    const group = this.groups.get(key) ?? { hostId, day, hits: 0 };
+    group.hits += 1;
+    this.groups.set(key, group);
+    return 'ok';
+  }
+
+  counts(): UnknownRefCount[] {
+    return [...this.groups.values()];
+  }
+}
+
+/**
+ * Adds to the daily counters, in a table without tenants, because any org_id written for these hits would be
+ * made up (V3 §4.2). The counters cannot recognize a repeat: a caller that may run again has to commit them
+ * together with its own record of being done.
+ */
+export async function upsertUnknownRefCounts(db: Kysely<Database>, counts: readonly UnknownRefCount[]): Promise<void> {
+  if (counts.length === 0) return;
+  // Sorted, so two concurrent writers lock the shared counters in the same order.
+  const keyOf = ({ hostId, day }: UnknownRefCount) => `${hostId}:${day}`;
+  const sorted = [...counts].sort((a, b) => (keyOf(a) < keyOf(b) ? -1 : 1));
+  await db
+    .insertInto('edge_unknown_ref_daily')
+    .values(sorted.map(({ hostId, day, hits }) => ({ host_id: hostId, day, hit_count: hits })))
+    .onConflict((oc) =>
+      oc.columns(['host_id', 'day']).doUpdateSet({
+        hit_count: sql`edge_unknown_ref_daily.hit_count + excluded.hit_count`,
+        updated_at: sql`now()`,
+      }),
+    )
+    .execute();
+}
+
+/** Counts the unknown refs of one push. Returns the result of each such item by index. */
 export async function countUnknownRefs(
   db: Kysely<Database>,
   items: readonly unknown[],
@@ -28,42 +88,19 @@ export async function countUnknownRefs(
   warnings: Warnings,
 ): Promise<ReadonlyMap<number, ReasonCode>> {
   const results = new Map<number, ReasonCode>();
-  const groups = new Map<string, { hostId: string; day: string; indexes: number[] }>();
-  const seen = new Set<string>();
+  const tally = new UnknownRefTally(receivedAt);
+  const counted: number[] = [];
   for (const [index, input] of items.entries()) {
-    const parsed = EdgeBatchItemSchema.safeParse(input);
-    if (!parsed.success || isMatched(parsed.data)) continue;
-    const item = parsed.data;
-    const problem = checkOccurredAt(item.occurred_at, receivedAt);
-    if (problem || seen.has(item.event_id)) {
-      results.set(index, problem ?? 'duplicate_event');
-      continue;
-    }
-    seen.add(item.event_id);
-    const day = item.occurred_at.slice(0, 10);
-    const key = `${item.host_id}:${day}`;
-    const group = groups.get(key) ?? { hostId: item.host_id, day, indexes: [] };
-    group.indexes.push(index);
-    groups.set(key, group);
+    const outcome = tally.add(input);
+    if (outcome === 'ok') counted.push(index);
+    else if (outcome !== null) results.set(index, outcome);
   }
-
-  // Sorted, so two concurrent batches lock the shared counters in the same order.
-  const sorted = [...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, group]) => group);
-  if (sorted.length === 0) return results;
+  if (counted.length === 0) return results;
   const reason = await settle(warnings, async () => {
-    await db
-      .insertInto('edge_unknown_ref_daily')
-      .values(sorted.map(({ hostId, day, indexes }) => ({ host_id: hostId, day, hit_count: indexes.length })))
-      .onConflict((oc) =>
-        oc.columns(['host_id', 'day']).doUpdateSet({
-          hit_count: sql`edge_unknown_ref_daily.hit_count + excluded.hit_count`,
-          updated_at: sql`now()`,
-        }),
-      )
-      .execute();
+    await upsertUnknownRefCounts(db, tally.counts());
     return 'accepted';
   });
-  for (const { indexes } of sorted) for (const index of indexes) results.set(index, reason);
+  for (const index of counted) results.set(index, reason);
   return results;
 }
 
