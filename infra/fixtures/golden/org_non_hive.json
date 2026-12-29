@@ -1,0 +1,406 @@
+{
+  "fixture": "org_non_hive",
+  "note": "Synthetic data. Rows are in insertion order and use physical column names.",
+  "preset": {},
+  "org_id": "01940000-0000-7001-8000-000000000001",
+  "tables": [
+    {
+      "table": "auth.user",
+      "rows": [
+        {
+          "id": "01940000-0000-7001-8001-000000000001",
+          "name": "Synthetic Owner",
+          "email": "owner.summit-co@example.invalid",
+          "emailVerified": true
+        }
+      ]
+    },
+    {
+      "table": "organization",
+      "rows": [
+        {
+          "id": "01940000-0000-7001-8000-000000000001",
+          "slug": "summit-co",
+          "name": "Summit Co"
+        }
+      ]
+    },
+    {
+      "table": "membership",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "user_id": "01940000-0000-7001-8001-000000000001",
+          "role": "owner"
+        }
+      ]
+    },
+    {
+      "table": "host",
+      "rows": [
+        {
+          "id": "01940000-0000-7001-8003-000000000001",
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "hostname": "summit-co.example.invalid",
+          "is_shared": false,
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "table": "program",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8002-000000000001",
+          "slug": "summit-2027",
+          "name": "Summit 2027",
+          "series_key": "summit_series",
+          "timezone": "Europe/Berlin",
+          "currency": "EUR",
+          "default_labor_rate_cents": null,
+          "privacy_mode": "M0",
+          "cookie_mode": "off",
+          "current_state": "open",
+          "audience_age_policy": "adult_18_plus"
+        }
+      ]
+    },
+    {
+      "table": "program_stage",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8006-000000000001",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "rsvp_created",
+          "label": "RSVP created",
+          "position": 1,
+          "stage_kind": "subject_conversion",
+          "is_terminal": true,
+          "is_primary_goal": false,
+          "is_reversible": true,
+          "is_funnel_eligible": true,
+          "is_repeatable": true,
+          "is_decision_blind": false,
+          "supports_section_progress": false,
+          "entry_semantics": "repeatable"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8006-000000000002",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "purchased",
+          "label": "Purchased",
+          "position": 2,
+          "stage_kind": "subject_conversion",
+          "is_terminal": true,
+          "is_primary_goal": true,
+          "is_reversible": true,
+          "is_funnel_eligible": true,
+          "is_repeatable": true,
+          "is_decision_blind": false,
+          "supports_section_progress": false,
+          "entry_semantics": "repeatable"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8006-000000000003",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "refunded",
+          "label": "Refunded",
+          "position": 3,
+          "stage_kind": "custom",
+          "is_terminal": true,
+          "is_primary_goal": false,
+          "is_reversible": false,
+          "is_funnel_eligible": false,
+          "is_repeatable": true,
+          "is_decision_blind": false,
+          "supports_section_progress": false,
+          "entry_semantics": "repeatable"
+        }
+      ]
+    },
+    {
+      "table": "program_tag",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000001",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "angle",
+          "slug": "speed",
+          "label": "Speed"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000002",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "angle",
+          "slug": "pricing",
+          "label": "Pricing"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000003",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "angle",
+          "slug": "case-study",
+          "label": "Case study"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000004",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "angle",
+          "slug": "demo",
+          "label": "Demo"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000101",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "format",
+          "slug": "banner",
+          "label": "Banner"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000102",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "format",
+          "slug": "text-link",
+          "label": "Text link"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000103",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "format",
+          "slug": "video",
+          "label": "Video"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8009-000000000104",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "dimension": "format",
+          "slug": "inline-cta",
+          "label": "Inline cta"
+        }
+      ]
+    },
+    {
+      "table": "source_bucket",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8008-000000000001",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "organic_search",
+          "name": "Organic search",
+          "channel_group": "Search",
+          "sort_order": 1,
+          "is_nurture_default": false
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8008-000000000002",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "newsletter",
+          "name": "Newsletter",
+          "channel_group": "Content",
+          "sort_order": 2,
+          "is_nurture_default": true
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8008-000000000003",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "product_hunt",
+          "name": "Product Hunt",
+          "channel_group": "Content",
+          "sort_order": 3,
+          "is_nurture_default": false
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8008-000000000004",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "key": "partner_links",
+          "name": "Partner links",
+          "channel_group": "Partners",
+          "sort_order": 4,
+          "is_nurture_default": false
+        }
+      ]
+    },
+    {
+      "table": "destination",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8004-000000000001",
+          "name": "Conversion origin",
+          "base_url": "https://origin.example.invalid",
+          "allowed_path_prefixes": [
+            "/tickets"
+          ],
+          "is_conversion_endpoint": true,
+          "arrival_url_pattern": null,
+          "landing_url_pattern": "https://origin.example.invalid/tickets",
+          "approved_by": "01940000-0000-7001-8001-000000000001"
+        }
+      ]
+    },
+    {
+      "table": "connection",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8005-000000000001",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "connector_type": "webhook-generic",
+          "display_name": "Conversion origin",
+          "capability_manifest_json": {
+            "supports_arrival_logging": false,
+            "supports_edge_wrap": true,
+            "supports_first_party_cookie": false,
+            "supports_login_state_carry": false,
+            "supports_multi_touch": false,
+            "supports_stage_progress": false,
+            "supports_incomplete_pii_lookup": false,
+            "supports_origin_reminders": false,
+            "supports_self_report": false,
+            "supports_decision_blindness": false,
+            "supports_opt_out": false,
+            "supports_erasure_webhook": false,
+            "supports_repeat_conversions": true,
+            "audience_age_policy": "adult_18_plus",
+            "data_provenance_class": "client_supplied",
+            "required_retention_rules": []
+          },
+          "status": "active"
+        }
+      ]
+    },
+    {
+      "table": "placement_ref",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8010-000000000001",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "source_bucket_id": "01940000-0000-7001-8008-000000000002",
+          "ref_code": "4M9TZCY",
+          "label": "Newsletter",
+          "is_universal_default": true,
+          "published_form": "wrapped",
+          "is_nurture": true,
+          "destination_id": "01940000-0000-7001-8004-000000000001"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8010-000000000002",
+          "program_id": "01940000-0000-7001-8002-000000000001",
+          "source_bucket_id": "01940000-0000-7001-8008-000000000004",
+          "ref_code": "X2V8RD2",
+          "label": "Partner links",
+          "is_universal_default": true,
+          "published_form": "wrapped",
+          "is_nurture": false,
+          "destination_id": "01940000-0000-7001-8004-000000000001"
+        }
+      ]
+    },
+    {
+      "table": "short_binding",
+      "rows": [
+        {
+          "id": "01940000-0000-7001-8011-000000000001",
+          "host_id": "01940000-0000-7001-8003-000000000001",
+          "code": "4M9TZCY",
+          "code_kind": "canonical",
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "placement_ref_id": "01940000-0000-7001-8010-000000000001",
+          "schedule_json": {
+            "pre_open": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "open": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "closed": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "event_live": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "post_event": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            }
+          }
+        },
+        {
+          "id": "01940000-0000-7001-8011-000000000002",
+          "host_id": "01940000-0000-7001-8003-000000000001",
+          "code": "X2V8RD2",
+          "code_kind": "canonical",
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "placement_ref_id": "01940000-0000-7001-8010-000000000002",
+          "schedule_json": {
+            "pre_open": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "open": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "closed": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "event_live": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            },
+            "post_event": {
+              "destination_id": "01940000-0000-7001-8004-000000000001",
+              "path_override": "/tickets"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "table": "link_version",
+      "rows": [
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8012-000000000001",
+          "placement_ref_id": "01940000-0000-7001-8010-000000000001",
+          "version": 1,
+          "destination_url": "https://origin.example.invalid/tickets",
+          "source_bucket_id": "01940000-0000-7001-8008-000000000002",
+          "effective_from": "2026-09-01T00:00:00Z"
+        },
+        {
+          "org_id": "01940000-0000-7001-8000-000000000001",
+          "id": "01940000-0000-7001-8012-000000000002",
+          "placement_ref_id": "01940000-0000-7001-8010-000000000002",
+          "version": 1,
+          "destination_url": "https://origin.example.invalid/tickets",
+          "source_bucket_id": "01940000-0000-7001-8008-000000000004",
+          "effective_from": "2026-09-01T00:00:00Z"
+        }
+      ]
+    }
+  ]
+}

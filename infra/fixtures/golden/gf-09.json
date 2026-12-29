@@ -1,0 +1,33 @@
+{
+  "id": "GF-09",
+  "title": "Retirement is retroactive",
+  "spec": "§3.4",
+  "tenant": "org_hive_demo",
+  "retired_at": "2026-10-02T00:00:00Z",
+  "cases": [
+    {
+      "ref_integrity": "signed_click",
+      "minted_at": "2026-10-01T23:59:59Z",
+      "arrived_at": "2026-10-03T00:00:00Z",
+      "expected": "ok"
+    },
+    {
+      "ref_integrity": "signed_click",
+      "minted_at": "2026-10-02T00:00:00Z",
+      "arrived_at": "2026-10-03T00:00:00Z",
+      "expected": "retired_ref"
+    },
+    {
+      "ref_integrity": "registry_bare",
+      "minted_at": null,
+      "arrived_at": "2026-10-01T23:59:59Z",
+      "expected": "ok"
+    },
+    {
+      "ref_integrity": "registry_bare",
+      "minted_at": null,
+      "arrived_at": "2026-10-02T00:00:00Z",
+      "expected": "retired_ref"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@waggle/metrics",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@waggle/contracts": "workspace:*",
+    "jstat": "1.9.6"
+  }
+}

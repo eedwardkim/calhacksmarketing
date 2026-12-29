@@ -1,0 +1,10 @@
+{
+  "id": "GF-02",
+  "title": "Nurture and origin-minted signed click refs",
+  "spec": "§3.1",
+  "tenant": "org_hive_demo",
+  "vectors": [
+    "V2_NURTURE",
+    "V3_ORIGIN"
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@waggle/qr",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@waggle/contracts": "workspace:*",
+    "jsqr": "1.4.0",
+    "pngjs": "7.0.0",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pngjs": "6.0.5",
+    "@types/qrcode": "1.5.6"
+  }
+}

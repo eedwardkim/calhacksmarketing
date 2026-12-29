@@ -1,0 +1,50 @@
+{
+  "marker": "TEST_ONLY_DO_NOT_USE",
+  "spec_section": "3.1",
+  "org_id": "01940000-0000-7000-8000-000000000001",
+  "ref6": "7K3QXM",
+  "ref7": "7K3QXMT",
+  "kid": 1,
+  "ts_unix": 1790856000,
+  "ts_rel": 23630400,
+  "ts_rel_hex": "01689240",
+  "click_id": "010203040506",
+  "test_edge_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "test_origin_key_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "vectors": [
+    {
+      "name": "V1_EDGE",
+      "ver_src_hex": "11",
+      "mint_source": "edge",
+      "is_nurture": false,
+      "signed_ref": "7K3QXMT.240G2T4J800G40R40M3B1BZ4RBKMNEF9WASG"
+    },
+    {
+      "name": "V2_NURTURE",
+      "ver_src_hex": "11",
+      "mint_source": "edge",
+      "is_nurture": true,
+      "signed_ref": "7K3QXMT.240G2T4J820G40R40M3E19JNR7GB7KXBRDXG"
+    },
+    {
+      "name": "V3_ORIGIN",
+      "ver_src_hex": "12",
+      "mint_source": "origin",
+      "is_nurture": false,
+      "signed_ref": "7K3QXMT.280G2T4J800G40R40M3E3AGY987GDC4AEV0G"
+    }
+  ],
+  "rejections": [
+    {
+      "name": "BAD_PAD",
+      "signed_ref": "7K3QXMT.240G2T4J800G40R40M3B1BZ4RBKMNEF9WASH",
+      "code": "non_zero_pad_bits"
+    },
+    {
+      "name": "BAD_CHECKSUM",
+      "bare_ref": "7K3QXM0",
+      "signed_ref": "7K3QXM0.240G2T4J800G40R40M3B1BZ4RBKMNEF9WASG",
+      "code": "bad_checksum"
+    }
+  ]
+}

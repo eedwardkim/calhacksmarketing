@@ -1,0 +1,86 @@
+{
+  "id": "GF-22",
+  "title": "Non-progress tenant: primary goal, unregistered link, unattributed and mixed integrity",
+  "spec": "§2.2, §3.4",
+  "tenant": "org_non_hive",
+  "goal_stage_key": "purchased",
+  "events": [
+    {
+      "event_id": "gf-2201",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-10",
+        "inline_ref": {
+          "ref": null,
+          "utm": {
+            "source": "forum",
+            "medium": "post"
+          }
+        }
+      }
+    },
+    {
+      "event_id": "gf-2202",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T13:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000002",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-11"
+      }
+    },
+    {
+      "event_id": "gf-2203",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T14:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000003",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-12",
+        "inline_ref": {
+          "ref": "X2V8RD2",
+          "arrived_at": "2026-10-01T13:59:00Z"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "first_touch": [
+      {
+        "subject": 1,
+        "credit_kind": "unregistered_utm",
+        "touch_type": "utm_only"
+      },
+      {
+        "subject": 2,
+        "credit_kind": "unattributed",
+        "touch_type": null,
+        "credit_micros": 1000000
+      },
+      {
+        "subject": 3,
+        "credit_kind": "attributed",
+        "source_bucket_key": "partner_links",
+        "ref_integrity": "registry_bare"
+      }
+    ],
+    "mixed_integrity": {
+      "first_touch": "signed_click",
+      "last_touch": "registry_bare",
+      "click_id": "0a0b0c0d0e0f",
+      "expected": true
+    }
+  }
+}

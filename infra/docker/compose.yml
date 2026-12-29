@@ -1,0 +1,29 @@
+# Local development database only (V3 §10). Every password comes from the caller's environment and
+# has no default; ./pg-init/00-roles.sh creates the four roles (V3 §5.1).
+name: waggle
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: waggle
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?set MIGRATOR_DB_PASSWORD}
+      APP_WEB_DB_PASSWORD: ${APP_WEB_DB_PASSWORD:?set APP_WEB_DB_PASSWORD}
+      APP_WORKER_DB_PASSWORD: ${APP_WORKER_DB_PASSWORD:?set APP_WORKER_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${PG_PORT:-5432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./pg-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # The init phase listens on the unix socket only, so probing TCP waits for role bootstrap to finish.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d waggle"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+
+volumes:
+  pg-data:

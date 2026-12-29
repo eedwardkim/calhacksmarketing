@@ -1,0 +1,27 @@
+{
+  "name": "@waggle/auth",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "@waggle/contracts": "workspace:*",
+    "@waggle/db": "workspace:*",
+    "better-auth": "1.7.32",
+    "kysely": "0.29.10",
+    "pg": "8.23.1",
+    "uuid": "11.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1"
+  }
+}

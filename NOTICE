@@ -1,0 +1,58 @@
+Waggle
+Third-party notices
+
+Waggle is built from open source packages, most of them under the MIT, BSD or ISC licences, whose
+licence texts ship inside each installed package. The components below carry attribution, source
+availability or font terms that call for an explicit notice.
+
+------------------------------------------------------------------------------------------------
+Apache License, Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+------------------------------------------------------------------------------------------------
+
+jsqr 1.4.0
+  Source: https://github.com/cozmo/jsQR
+  Used by packages/qr to decode every rendered QR code before it is published.
+  Used and distributed under the Apache License, Version 2.0. The upstream LICENSE file names no
+  copyright holder. Unmodified.
+
+canonicalize 5.1.0
+  Source: https://github.com/erdtman/canonicalize
+  Used for RFC 8785 JSON canonicalisation.
+  Used and distributed under the Apache License, Version 2.0. The upstream LICENSE file names no
+  copyright holder. Unmodified.
+
+------------------------------------------------------------------------------------------------
+SIL Open Font License, Version 1.1 (https://scripts.sil.org/OFL)
+------------------------------------------------------------------------------------------------
+
+@fontsource/inter 6.0.1
+  Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+  Font files are redistributed unmodified by the web application.
+
+@fontsource/jetbrains-mono 6.0.1
+  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+  Font files are redistributed unmodified by the web application.
+
+------------------------------------------------------------------------------------------------
+Mozilla Public License, Version 2.0 (https://www.mozilla.org/MPL/2.0/)
+Development and test tooling only: never bundled into, or distributed with, the applications.
+------------------------------------------------------------------------------------------------
+
+@axe-core/playwright 4.14.1
+  Source: https://github.com/dequelabs/axe-core-npm
+  Accessibility checks in browser tests. Unmodified. The upstream LICENSE file names no copyright
+  holder.
+
+axe-core 4.14.1
+  Copyright (c) 2015 - 2026 Deque Systems, Inc.
+  Source: https://github.com/dequelabs/axe-core
+  Installed as a dependency of @axe-core/playwright. Unmodified.
+
+lightningcss 1.32.0 and 1.33.0, with their platform packages
+  Source: https://github.com/parcel-bundler/lightningcss
+  Installed by the Tailwind CSS build plugin and by vitest. Unmodified.
+
+------------------------------------------------------------------------------------------------
+
+No dependency of this project is licensed under the GNU Affero General Public License (AGPL) or the
+Elastic License.

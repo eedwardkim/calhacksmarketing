@@ -1,0 +1,115 @@
+{
+  "id": "GF-14",
+  "title": "Conversion state machine",
+  "spec": "§5.4",
+  "tenant": "org_hive_demo",
+  "events": [
+    {
+      "event_id": "gf-1401",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "submitted",
+        "state_action": "entered"
+      }
+    },
+    {
+      "event_id": "gf-1402",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T12:05:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "submitted",
+        "state_action": "entered"
+      }
+    },
+    {
+      "event_id": "gf-1403",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-02T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "submitted",
+        "state_action": "withdrawn"
+      }
+    },
+    {
+      "event_id": "gf-1404",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-03T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "submitted",
+        "state_action": "entered"
+      }
+    },
+    {
+      "event_id": "gf-1405",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-04T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "submitted",
+        "state_action": "resubmitted"
+      }
+    },
+    {
+      "event_id": "gf-1406",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-05T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "checked_in",
+        "state_action": "entered"
+      }
+    },
+    {
+      "event_id": "gf-1407",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-05T13:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "checked_in",
+        "state_action": "reversed"
+      }
+    }
+  ],
+  "expected": {
+    "reason_codes": [
+      "ok",
+      "duplicate_event",
+      "ok",
+      "invalid_state_action",
+      "ok",
+      "ok",
+      "invalid_state_action"
+    ],
+    "conversions": [
+      {
+        "stage_key": "submitted",
+        "current_state": "active",
+        "entered_at": "2026-10-01T12:00:00Z"
+      },
+      {
+        "stage_key": "checked_in",
+        "current_state": "active",
+        "entered_at": "2026-10-05T12:00:00Z"
+      }
+    ]
+  }
+}

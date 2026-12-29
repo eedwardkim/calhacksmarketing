@@ -1,0 +1,22 @@
+{
+  "id": "GF-07",
+  "title": "A wrapped click is counted once, at the edge",
+  "spec": "§3.2, §3.4",
+  "tenant": "org_hive_demo",
+  "request": {
+    "path": "/7K3QXMT"
+  },
+  "expected": {
+    "hops": 1,
+    "status": 302,
+    "landing_path": "/apply",
+    "visits_r_path": false,
+    "sets_cookie": false,
+    "rollup": {
+      "edge_clicks": 1,
+      "origin_arrivals": 0,
+      "carry_hits": 0
+    },
+    "click_origin_mode": "edge"
+  }
+}

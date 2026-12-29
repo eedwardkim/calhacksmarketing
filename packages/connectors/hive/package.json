@@ -1,0 +1,19 @@
+{
+  "name": "@waggle/connectors-hive",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@waggle/connector-sdk": "workspace:*",
+    "@waggle/contracts": "workspace:*",
+    "@waggle/conversion-sdk": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

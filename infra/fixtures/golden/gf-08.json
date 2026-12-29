@@ -1,0 +1,25 @@
+{
+  "id": "GF-08",
+  "title": "A copied link: first subject is the click, later subjects are shared",
+  "spec": "§3.4",
+  "tenant": "org_hive_demo",
+  "click_id": "010203040506",
+  "binds": [
+    {
+      "subject": 1,
+      "expected": "click"
+    },
+    {
+      "subject": 2,
+      "expected": "shared"
+    },
+    {
+      "subject": 1,
+      "expected": "duplicate"
+    },
+    {
+      "subject": 2,
+      "expected": "duplicate"
+    }
+  ]
+}

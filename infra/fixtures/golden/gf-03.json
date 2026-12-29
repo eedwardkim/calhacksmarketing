@@ -1,0 +1,36 @@
+{
+  "id": "GF-03",
+  "title": "Bare ref7 lookup: check character and human typing",
+  "spec": "§3.1",
+  "tenant": "org_hive_demo",
+  "cases": [
+    {
+      "input": "7K3QXMT",
+      "expected": "7K3QXMT"
+    },
+    {
+      "input": "7k3qxmt",
+      "expected": "7K3QXMT"
+    },
+    {
+      "input": "7K3QXM0",
+      "expected": null,
+      "why": "bad check character"
+    },
+    {
+      "input": "7K3QXUT",
+      "expected": null,
+      "why": "U is never valid"
+    },
+    {
+      "input": "7K3QXMT.",
+      "expected": null,
+      "why": "length"
+    },
+    {
+      "input": "loA1B08",
+      "expected": "10A1B08",
+      "why": "l and o typed for 1 and 0"
+    }
+  ]
+}

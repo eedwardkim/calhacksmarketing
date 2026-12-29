@@ -1,0 +1,37 @@
+{
+  "name": "@waggle/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@waggle/attribution": "workspace:*",
+    "@waggle/connector-sdk": "workspace:*",
+    "@waggle/connectors-hive": "workspace:*",
+    "@waggle/connectors-sendgrid": "workspace:*",
+    "@waggle/contracts": "workspace:*",
+    "@waggle/db": "workspace:*",
+    "@waggle/edge-client": "workspace:*",
+    "@waggle/governance": "workspace:*",
+    "@waggle/ingest": "workspace:*",
+    "@waggle/metrics": "workspace:*",
+    "@waggle/traffic": "workspace:*",
+    "@waggle/vault": "workspace:*",
+    "graphile-worker": "0.17.3",
+    "kysely": "0.29.10",
+    "pg": "8.23.1",
+    "tsx": "4.23.16",
+    "uuid": "11.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1"
+  }
+}

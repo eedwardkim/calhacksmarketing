@@ -1,0 +1,15 @@
+{
+  "id": "GF-12",
+  "title": "Two tenants, one code, one shared host",
+  "spec": "§2.1",
+  "tenant": "org_collision_b",
+  "hostname": "go.example.invalid",
+  "code": "7K3QXMT",
+  "first": "org_hive_demo",
+  "second": "org_collision_b",
+  "expected": {
+    "sqlstate": "23505",
+    "constraint": "uq_short_binding_host_code",
+    "resolves_to": "org_hive_demo"
+  }
+}

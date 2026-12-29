@@ -1,0 +1,28 @@
+{
+  "name": "@waggle/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "migrate": "tsx src/cli/migrate.ts",
+    "codegen": "tsx src/cli/codegen.ts"
+  },
+  "dependencies": {
+    "@waggle/contracts": "workspace:*",
+    "graphile-worker": "0.17.3",
+    "kysely": "0.29.10",
+    "pg": "8.23.1",
+    "uuid": "11.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "better-auth": "1.7.32",
+    "tsx": "4.23.16"
+  }
+}

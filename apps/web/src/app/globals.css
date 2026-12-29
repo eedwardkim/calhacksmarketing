@@ -1,0 +1,14 @@
+@import 'tailwindcss';
+@import '@waggle/ui/tokens.css';
+
+html {
+  background: var(--wg-canvas);
+  color: var(--wg-text-primary);
+  color-scheme: dark;
+  font: 14px/1.5 var(--wg-font-ui);
+}
+
+:focus-visible {
+  outline: var(--wg-focus-width) solid var(--wg-focus);
+  outline-offset: var(--wg-focus-offset);
+}

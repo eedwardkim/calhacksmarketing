@@ -1,0 +1,60 @@
+{
+  "id": "GF-13",
+  "title": "Loaded cost and allocation modes",
+  "spec": "§5.3, §5.4",
+  "tenant": "org_hive_demo",
+  "entries": [
+    {
+      "name": "bucket preset",
+      "scope_kind": "source_bucket",
+      "entry_kind": "preset",
+      "allocation_mode": "additive",
+      "cash_cents": 10000,
+      "labor_minutes": 61,
+      "labor_rate_cents_snapshot": 3000,
+      "in_kind_cents": 500,
+      "expected_loaded_cents": 13550
+    },
+    {
+      "name": "placement carve-out",
+      "scope_kind": "placement_ref",
+      "entry_kind": "actual",
+      "allocation_mode": "carve_out",
+      "cash_cents": 4000,
+      "labor_minutes": 0,
+      "labor_rate_cents_snapshot": null,
+      "in_kind_cents": 0,
+      "expected_loaded_cents": 4000
+    },
+    {
+      "name": "half-cent labor rounds up",
+      "scope_kind": "shared_overhead",
+      "drop_key": "print-run",
+      "entry_kind": "actual",
+      "allocation_mode": "additive",
+      "cash_cents": 0,
+      "labor_minutes": 1,
+      "labor_rate_cents_snapshot": 30,
+      "in_kind_cents": 0,
+      "expected_loaded_cents": 1
+    },
+    {
+      "name": "explicit zero is a measurement",
+      "scope_kind": "shared_overhead",
+      "drop_key": "donated-space",
+      "entry_kind": "actual",
+      "allocation_mode": "additive",
+      "cash_cents": 0,
+      "labor_minutes": 0,
+      "labor_rate_cents_snapshot": null,
+      "in_kind_cents": 0,
+      "expected_loaded_cents": 0
+    }
+  ],
+  "expected": {
+    "carve_out_residual_cents": 9550,
+    "actual_partial": true,
+    "no_active_entry_status": "uncosted",
+    "no_active_entry_display": "—"
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "id": "GF-15",
+  "title": "Repeatable stages need an instance_key",
+  "spec": "§4.1, §5.4",
+  "tenant": "org_non_hive",
+  "events": [
+    {
+      "event_id": "gf-1501",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-1"
+      }
+    },
+    {
+      "event_id": "gf-1502",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-02T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-2"
+      }
+    },
+    {
+      "event_id": "gf-1503",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-03T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "purchased",
+        "state_action": "entered"
+      }
+    },
+    {
+      "event_id": "gf-1504",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-01T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-1"
+      }
+    },
+    {
+      "event_id": "gf-1502",
+      "event_type": "stage.entered",
+      "occurred_at": "2026-10-02T12:00:00Z",
+      "provenance": "origin_measured",
+      "payload": {
+        "identity_namespace": "origin",
+        "external_subject_id": "v1_0000000000000000000000000000000000000000000000000000000000000001",
+        "stage_key": "purchased",
+        "state_action": "entered",
+        "instance_key": "order-2"
+      }
+    }
+  ],
+  "expected": {
+    "reason_codes": [
+      "ok",
+      "ok",
+      "missing_instance_key",
+      "duplicate_event",
+      "duplicate_event"
+    ],
+    "conversions": 2,
+    "subjects": 1
+  }
+}

@@ -1,0 +1,43 @@
+/* Locked visual grammar (V3 §7.1). Mirrors tokens.ts; tokens.test.ts fails when the two differ. */
+:root {
+  --wg-canvas: #0e0e0e;
+  --wg-surface: #141414;
+  --wg-surface-active: #1c1c1c;
+  --wg-surface-sticky: #171717;
+  --wg-cta: #e8e8e8;
+  --wg-cta-ink: #0e0e0e;
+  --wg-danger-subtle: #241414;
+  --wg-steepest-drop-tint: #2a1e13;
+  --wg-qr-island: #ffffff;
+  --wg-border-divider: rgba(255, 255, 255, 0.08);
+  --wg-border-gridline: rgba(255, 255, 255, 0.06);
+  --wg-border-control: #6e6e6e;
+  --wg-border-steepest-drop: #966734;
+  --wg-focus: #8ab4f8;
+  --wg-focus-on-light: #0e0e0e;
+  --wg-text-primary: #f0f0f0;
+  --wg-text-secondary: #a8a8a8;
+  --wg-text-mono: #949494;
+  --wg-text-muted: #8a8a8a;
+  --wg-text-placeholder: #8a8a8a;
+  --wg-text-disabled: #6b6b6b;
+  --wg-status-measured: #6ec89b;
+  --wg-status-estimated: #7ab3e8;
+  --wg-status-stale: #e5ad5b;
+  --wg-status-steepest-drop: #e8aa63;
+  --wg-status-unavailable: #9e9ea6;
+  --wg-status-model-sensitive: #b59be8;
+  --wg-status-error: #eb7c7c;
+
+  --wg-border-width: 1px;
+  --wg-focus-width: 2px;
+  --wg-focus-offset: 2px;
+  --wg-status-dot: 6px;
+  --wg-target-min: 24px;
+  --wg-reflow-min: 320px;
+  --wg-row-comfortable: 42px;
+  --wg-row-compact: 34px;
+
+  --wg-font-ui: 'Inter', sans-serif;
+  --wg-font-mono: 'JetBrains Mono', monospace;
+}

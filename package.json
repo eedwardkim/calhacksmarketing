@@ -1,0 +1,55 @@
+{
+  "name": "waggle",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "db:migrate": "pnpm --filter @waggle/db run migrate",
+    "check:secrets": "bash scripts/verify/check-secrets.sh",
+    "check:no-pii": "bash scripts/verify/check-no-pii.sh",
+    "check:core-purity": "bash scripts/verify/check-core-purity.sh",
+    "typecheck": "pnpm -r --workspace-concurrency=2 run typecheck && tsc --noEmit -p tsconfig.json",
+    "lint": "eslint . --max-warnings=0",
+    "test": "pnpm test:unit && pnpm test:db",
+    "test:unit": "vitest run --project unit",
+    "test:db": "vitest run --project db",
+    "verify:skeleton": "vitest run --project skeleton",
+    "build": "pnpm --filter @waggle/web run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@waggle/contracts": "workspace:*",
+    "@waggle/db": "workspace:*",
+    "esbuild": "0.28.2",
+    "eslint": "9.39.5",
+    "eslint-config-next": "15.5.31",
+    "fast-check": "5.0.1",
+    "kysely": "0.29.10",
+    "miniflare": "5.20261207.1",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.79.0",
+    "uuid": "11.1.1",
+    "vitest": "5.1.2"
+  },
+  "pnpm": {
+    "overrides": {
+      "sharp": "-"
+    },
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  }
+}

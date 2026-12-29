@@ -1,0 +1,37 @@
+{
+  "id": "GF-10",
+  "title": "Rejected signed refs",
+  "spec": "§3.1",
+  "tenant": "org_hive_demo",
+  "cases": [
+    {
+      "vector": "BAD_PAD",
+      "expected": "non_zero_pad_bits"
+    },
+    {
+      "vector": "V1_EDGE",
+      "now_offset_s": -301,
+      "expected": "future_timestamp"
+    },
+    {
+      "vector": "V1_EDGE",
+      "now_offset_s": -300,
+      "expected": "ok"
+    },
+    {
+      "vector": "V1_EDGE",
+      "now_offset_s": 5184000,
+      "expected": "ok"
+    },
+    {
+      "vector": "V1_EDGE",
+      "now_offset_s": 5184001,
+      "expected": "expired"
+    },
+    {
+      "vector": "V1_EDGE",
+      "first_payload_byte": "0x21",
+      "expected": "unsupported_ref_version"
+    }
+  ]
+}

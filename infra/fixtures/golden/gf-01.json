@@ -1,0 +1,9 @@
+{
+  "id": "GF-01",
+  "title": "Edge-minted signed click ref",
+  "spec": "§3.1",
+  "tenant": "org_hive_demo",
+  "vectors": [
+    "V1_EDGE"
+  ]
+}
