@@ -13,11 +13,11 @@ Build and test locally first (**$0**: Docker Compose, local Postgres, Wrangler/M
 
 | Layer | Exact Choice | Key Settings | Monthly Cost |
 |---|---|---|---|
-| **Edge & outage isolation** | **Cloudflare Workers Paid** | KV (`(host, ref)` + single `program_state:<program_id>` key), Queues (4–14d retention, push consumer: batch `100`, `30s` timeout, concurrency `1–2`, jittered retries), Cloudflare for SaaS (first 100 custom hostnames free), free WAF rate-limit rules. `go.` 302s straight to origin landing with signed click ref (**no `/r/` double-hop**). | **$5.00 cash** |
-| **Edge DLQ / fallback / QR assets** | **Cloudflare R2** | Minute-sharded NDJSON micro-batches (never 1 object/click); replay watermark + `quarantine/` prefix. *(Note: overage storage rises $0.015 → $0.0185/GB-mo Jan 1, 2027.)* | **$0.00** (10 GB free) |
-| **Core web / API** | **Azure Container Apps (ACA) Consumption** | One portable Docker image (`0.5 vCPU / 1 GiB`). `minReplicas: 0` default (off-season/pilot); `minReplicas: 1` during launch/review weeks only. `maxReplicas: 2`, DB pool cap **5–8 conn/replica**. | **$0** off-season / **~$10.04–$11.83** warm (gross) |
-| **Core background worker** | **ACA Job** (separate runtime identity) | `0.5 vCPU / 1 GiB`, **5-minute cron**, `runOnce` drain on `graphile_worker` schema (`NOBYPASSRLS`). Concurrency `1–2`, DB pool cap **3–5 conn**. | **$0** w/ free grant / **~$1.30–$2.59** raw |
-| **Database** | **Azure PG Flexible Server `B1ms`** | 1 vCore, 2 GiB RAM, **32 GB SSD** (disk cannot shrink), 32 GB backup, **HA off**, **no built-in PgBouncer** (strict peak **27 < 35 user conn**: `web` 16 + `worker` 10 + migrator 1). | **$0** (12-mo promo) or **~$16–$19** gross |
+| **Edge & outage isolation** | **Cloudflare Workers Paid** | KV (`h:<hostname>` host mappings, `b:<host_id>:<code>` bindings + single `ps:<program_id>` program-state key), Queues (4–14d retention, push consumer: batch `100`, `30s` timeout, concurrency `1–2`, jittered retries), Cloudflare for SaaS (first 100 custom hostnames free), free WAF rate-limit rules. `go.` 302s straight to origin landing with signed click ref (**no `/r/` double-hop**). | **$5.00 cash** |
+| **Edge DLQ / fallback / QR assets** | **Cloudflare R2** | Minute-sharded NDJSON micro-batches (never 1 object/click); `r2_replay_object` object/etag tracking + `quarantine/` prefix. *(Note: overage storage rises $0.015 → $0.0185/GB-mo Jan 1, 2027.)* | **$0.00** (10 GB free) |
+| **Core web / API** | **Azure Container Apps (ACA) Consumption** | One portable Docker image (`0.5 vCPU / 1 GiB`). `minReplicas: 0` default (off-season/pilot); `minReplicas: 1` during launch/review weeks only. `maxReplicas: 2`, DB pool cap **6 conn/replica**. | **$0** off-season / **~$10.04–$11.83** warm (gross) |
+| **Core background worker** | **ACA Job** (separate runtime identity) | `0.5 vCPU / 1 GiB`, **5-minute cron**, `runOnce` drain on `graphile_worker` schema (`NOBYPASSRLS`). `parallelism: 1`, `replicaTimeout: 240s`, `replicaRetryLimit: 0`, DB pool cap **4 conn**. | **$0** w/ free grant / **~$1.30–$2.59** raw |
+| **Database** | **Azure PG Flexible Server `B1ms`** | 1 vCore, 2 GiB RAM, **32 GB SSD** (disk cannot shrink), 32 GB backup, **HA off**, **no built-in PgBouncer** (strict peak **25 < 35 user conn**: `web` 12 + `worker` 10 + migrator 1 + admin reserve 2). | **$0** (12-mo promo) or **~$16–$19** gross |
 | **External `erasure_ledger`** | **Dedicated Azure Blob Storage** *(R2 swap on exit)* | Hot LRS, versioned, append-protected, **keyed hashes only** (no plaintext PII). Kept **outside** the Postgres backup domain so DB restores cannot resurrect deleted subjects. | **$0.00** (12-mo 5 GB free) or **~$0.05–$0.25** |
 | **Container registry** | **GitHub Container Registry (`ghcr.io`)** | Private packages; pull via calendar-tracked PAT (max 1-year expiry). | **$0.00** |
 | **Logs & monitoring** | **Azure Monitor Log Analytics** | **Hard cap: 100 MB/day** (31-day retention, inside 5 GB/mo free grant). Zero PII in logs. | **$0.00** |
@@ -58,7 +58,7 @@ The **Credits & Infra Owner** completes every box before live traffic:
 - [ ] **DNS checked:** Verified `hackberkeley.org` DNS owner; decided apex zone vs. `go.hackberkeley.org` NS delegation.
 - [ ] **Budget & caps live:** Azure **$40/mo** budget alerts (50% / 80% / 100%), Log Analytics **100 MB/day** hard cap, Cloudflare billing alerts, and free WAF rate-limit rules enabled.
 - [ ] **Expiration dates logged:** Every item in Section 5 entered on a **shared org calendar** (not personal) with both owners invited.
-- [ ] **Connection & restore verified:** Peak `B1ms` connections measured **<27 of 35**; one full DB backup restore + external `erasure_ledger` replay drill passed.
+- [ ] **Connection & restore verified:** Peak `B1ms` connections measured **≤25 of 35**; one full DB backup restore + external `erasure_ledger` replay drill passed.
 - [ ] **Monthly 10-minute check scheduled:** Review Azure meter burn, `B1ms` disk usage (cannot shrink!), Cloudflare usage, and stale `pending` custom hostnames.
 - [ ] **Handover booked:** Next semester's owner added at least 30 days before current owner rolls off.
 
@@ -102,13 +102,13 @@ Fill this table on Day 1 and mirror every reminder onto a **shared org calendar*
 1. **Local validation ($0):** Complete `B0` spec reconciliation; confirm repo secret/PII hygiene gates; run Docker Compose + local Postgres + Wrangler/Miniflare with synthetic fixtures. Confirm no double-hop, `retired` vs. `unknown_new`, minute-sharded R2 fallback, `no-store` `/incomplete`, RLS + partitioning, `erasure_ledger` restore, and `linkedin_api` canary test.
 2. **Custody & guardrails:** Settle Azure subscription ownership, add Backup Owner, enable the **$40/mo** Azure budget alerts (50%/80%/100%), Log Analytics cap plan, Cloudflare billing alerts, and free WAF rate-limit rules.
 3. **External storage & registry:** Create private `ghcr.io` packages + tracked pull PAT. Create dedicated **Blob Storage** container for `erasure_ledger` (Hot LRS, versioned, append-protected, keyed hashes only). Create **Cloudflare R2** bucket (DLQ/fallback + QR assets).
-4. **Database & schema:** Provision **PG Flexible Server `B1ms`** (32 GB SSD, **HA off**, firewall restricted, automated backups on). Run migrations using 1 connection: tenant RLS, monthly `event` / `event_dedupe` partitions, and isolated `graphile_worker` schema (`NOBYPASSRLS`).
+4. **Database & schema:** Provision **PG Flexible Server `B1ms`** (32 GB SSD, **HA off**, firewall restricted, automated backups on). Create the application database owned by `migrator` (or grant database `CREATE` to `migrator`). Run migrations using 1 connection: tenant RLS, monthly `event` / `event_dedupe` partitions, and isolated `graphile_worker` schema (`NOBYPASSRLS`).
 5. **Logs & secret scopes:** Create **Log Analytics** capped at **100 MB/day**. Configure **separate** ACA env-scoped secret sets for `web` and `worker`.
-6. **Core compute:** Deploy `web` ACA App (`0.5 vCPU / 1 GiB`, `minReplicas: 0`, `maxReplicas: 2`, pool `5–8`/replica) and `worker` ACA Job (`0.5 vCPU / 1 GiB`, **5-min cron**, `runOnce`, concurrency `1–2`, pool `3–5`). Confirm `web` cannot read worker-only decryption keys.
-7. **Edge layer:** Upgrade Cloudflare to **Workers Paid ($5/mo)**. Create KV (`(host, ref)` + `program_state:<program_id>`), Queue (4–14d retention, push consumer: batch `100`, `30s`, concurrency `1–2`, DLQ → minute-sharded R2 NDJSON). Delegate/point `go.hackberkeley.org`. Set `Cache-Control: no-store` and Cloudflare **Bypass Cache** rules on `/r/`, landing cookie middleware, and `/incomplete`. *(Verify empty-pull billing first if ever switching push → pull.)*
+6. **Core compute:** Deploy `web` ACA App (`0.5 vCPU / 1 GiB`, `minReplicas: 0`, `maxReplicas: 2`, pool `6`/replica) and `worker` ACA Job (`0.5 vCPU / 1 GiB`, **5-min cron**, `runOnce`, `parallelism: 1`, pool `4`). Confirm `web` cannot read worker-only decryption keys.
+7. **Edge layer:** Upgrade Cloudflare to **Workers Paid ($5/mo)**. Create KV (`h:<hostname>` + `b:<host_id>:<code>` + `ps:<program_id>`), Queue (4–14d retention, push consumer: batch `100`, `30s`, concurrency `1–2`, DLQ → minute-sharded R2 NDJSON). Delegate/point `go.hackberkeley.org`. Set `Cache-Control: no-store` and Cloudflare **Bypass Cache** rules on `/r/`, landing cookie middleware, and `/incomplete`. *(Verify empty-pull billing first if ever switching push → pull.)*
 8. **Pre-traffic drills:**
    - Verify **60s kill switch** KV propagation and zero `/r/` hop on wrapped `go.` links.
-   - Verify peak `B1ms` connections **<27 of 35** while `worker` job runs.
+   - Verify peak `B1ms` connections **≤25 of 35** while `worker` job runs.
    - Simulate Azure downtime: confirm `go.` stays up, clicks buffer in Queue/R2, and drain cleanly without thundering herds.
    - Run **one full `B1ms` backup restore + external `erasure_ledger` replay drill**; verify zero PII in Log Analytics.
 9. **Go live:** Cut over QR, bio, and email links. Toggle `web` `minReplicas: 1` only for launch/deadline/review weeks, then return to `0`.
@@ -120,8 +120,8 @@ Fill this table on Day 1 and mirror every reminder onto a **shared org calendar*
 ### Fast Rollback (Incidents & Bad Deploys)
 
 - **Bad `web` or `worker` deploy:** Roll back the ACA revision to the prior `ghcr.io` image tag. `go.` links keep redirecting on Cloudflare uninterrupted.
-- **Bad link / season transition:** Flip the single `program_state:<program_id>` KV key (target ≤60s). Never bulk-rewrite individual link keys.
-- **Azure outage or DB maintenance:** Leave `go.` running. Clicks buffer in Cloudflare Queues (4–14 days) and spill to minute-sharded R2 NDJSON; drain on recovery using the watermark + `quarantine/` prefix.
+- **Bad link / season transition:** Flip the single `ps:<program_id>` KV key (target ≤60s). Never bulk-rewrite individual link keys.
+- **Azure outage or DB maintenance:** Leave `go.` running. Clicks buffer in Cloudflare Queues (4–14 days) and spill to minute-sharded R2 NDJSON; drain on recovery using `r2_replay_object` + `quarantine/` prefix.
 - **Bad migration / DB corruption:** Restore `B1ms` backup to a **new** server, **replay the external `erasure_ledger` before reopening traffic**, re-check connection caps, then swap connection strings.
 - **PII / `Stalled Apps` leak:** Disable `/incomplete` immediately, confirm `no-store` / Bypass Cache rules, scrub Log Analytics if affected, and run the erasure procedure.
 
