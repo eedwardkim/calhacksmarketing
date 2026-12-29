@@ -1,0 +1,81 @@
+# Copy to wrangler.toml, which git ignores, and replace <kv-namespace-id>, the bucket name and the example hosts.
+#
+# Two Workers on the Workers Paid plan (KV, Queues and R2 are included; V3 §7.3):
+#   wrangler deploy --env=""     waggle-edge       redirects, and pushes clicks to the core
+#   wrangler deploy --env dlq    waggle-edge-dlq   writes dead-lettered clicks to R2
+# The second command warns that env.dlq lacks CORE_INGEST_BASE_URL and kv_namespaces. It does not need them.
+#
+# Once per account, before the first deploy:
+#   wrangler kv namespace create LINKS
+#   wrangler queues create waggle-clicks
+#   wrangler queues create waggle-clicks-dlq --message-retention-period-secs 1209600    (14 days; at least 4)
+#   wrangler r2 bucket create example-click-dlq
+#
+# Secrets of waggle-edge. They never belong in this file, in [vars] or in KV:
+#   wrangler secret put CLICK_REF_EDGE_KEYS_JSON --env=""    per organization: { "<org_id>": { "active_kid": 1, "keys": { ... } } }
+#   wrangler secret put EDGE_INGEST_BEARER_TOKEN --env=""    same value as in the core
+#   wrangler secret put EDGE_INGEST_HMAC_SECRET --env=""     same value as in the core
+#
+# Rate limiting: the Worker drops events for unknown codes above 60 per minute and host, or 10 per minute and
+# visitor, but every isolate counts for itself. Add a WAF rate limiting rule to each short-link zone as the real
+# limit, for example: response status 404, counted per IP address, 30 requests per minute, action block.
+
+name = "waggle-edge"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [
+  { pattern = "go.example.invalid", custom_domain = true },
+]
+
+[observability]
+enabled = true
+
+[vars]
+# Base URL of the core; the Worker appends /api/ingest/edge. Must be https unless it is a loopback address.
+CORE_INGEST_BASE_URL = "https://app.example.invalid"
+# Must equal R2_DLQ_PREFIX of the core's worker, which replays the shards.
+R2_DLQ_PREFIX = "dlq/"
+
+# The core writes this namespace through the REST API: CLOUDFLARE_KV_NAMESPACE_ID holds the same id.
+[[kv_namespaces]]
+binding = "LINKS"
+id = "<kv-namespace-id>"
+
+[[queues.producers]]
+binding = "CLICKS"
+queue = "waggle-clicks"
+
+# The Worker sets the wait before each retry itself: 30, 60, 180, 420 and 900 seconds.
+[[queues.consumers]]
+queue = "waggle-clicks"
+max_batch_size = 100
+max_batch_timeout = 30
+max_concurrency = 2
+max_retries = 5
+dead_letter_queue = "waggle-clicks-dlq"
+
+# Takes a click directly when the queue refuses it. Must be the bucket named by R2_DLQ_BUCKET in the core.
+[[r2_buckets]]
+binding = "DLQ_SHARDS"
+bucket_name = "example-click-dlq"
+
+[env.dlq]
+name = "waggle-edge-dlq"
+main = "src/dlq-worker.ts"
+routes = []
+
+[env.dlq.vars]
+R2_DLQ_PREFIX = "dlq/"
+
+# There is no queue behind this one, so it retries as often as Cloudflare allows.
+[[env.dlq.queues.consumers]]
+queue = "waggle-clicks-dlq"
+max_batch_size = 100
+max_batch_timeout = 30
+max_concurrency = 1
+max_retries = 100
+
+[[env.dlq.r2_buckets]]
+binding = "DLQ_SHARDS"
+bucket_name = "example-click-dlq"
