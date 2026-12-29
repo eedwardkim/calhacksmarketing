@@ -36,4 +36,11 @@ describe('jstat runtime matches src/types/jstat.d.ts', () => {
     // One degree of freedom is the Cauchy distribution: tan(pi * (p - 1/2)).
     expect(jStat.studentt.inv(0.75, 1)).toBeCloseTo(1, 6); // ibetainv stops iterating at 1e-8
   });
+
+  it('computes the chi-square distribution', () => {
+    // Two degrees of freedom are an exponential distribution: 1 - exp(-x / 2).
+    expect(jStat.chisquare.cdf(10, 2)).toBeCloseTo(1 - Math.exp(-5), 10);
+    expect(jStat.chisquare.cdf(0, 1)).toBe(0);
+    expect(jStat.chisquare.cdf(1e6, 1)).toBe(1);
+  });
 });

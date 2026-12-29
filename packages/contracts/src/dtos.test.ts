@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import { BANNED_SOURCE_BUCKET_KEYS } from './constants';
-import { CostBreakdownSchema, ReconciliationResultSchema } from './domain';
+import { CostBreakdownSchema, OverviewReconciliationSchema, ReconciliationResultSchema } from './domain';
 import {
   ApiErrorDtoSchema,
   AuditListDtoSchema,
@@ -168,6 +168,40 @@ describe('cost and reconciliation', () => {
     expect(ReconciliationResultSchema.safeParse({ ...missing, status: 'ok' }).success).toBe(false);
   });
 
+  describe('of the overview', () => {
+    const accepts = (value: unknown) => OverviewReconciliationSchema.safeParse(value).success;
+    const unavailable = { status: 'unavailable', suppressed: false, origin_active: null, core_active: 12, delta_pct: null };
+    const measured = { status: 'hide', suppressed: false, origin_active: 40, core_active: 20, delta_pct: 50 };
+    const withheld = { suppressed: true, reason: 'small_sample', origin_active: null, core_active: null, delta_pct: null };
+
+    it('shows the numbers of a group that is large enough', () => {
+      expect(accepts(unavailable)).toBe(true);
+      for (const status of ['ok', 'warn', 'hide']) expect(accepts({ ...measured, status }), status).toBe(true);
+    });
+
+    it('withholds all three numbers of a small group, but keeps its status', () => {
+      for (const status of ['unavailable', 'ok', 'warn', 'hide']) expect(accepts({ ...withheld, status }), status).toBe(true);
+      expect(accepts({ ...withheld, status: 'suppressed' })).toBe(false);
+      expect(accepts({ ...withheld, status: 'ok', reason: undefined })).toBe(false);
+    });
+
+    // Any one of the numbers gives the others away, and a zero would be a false count.
+    it.each(['origin_active', 'core_active', 'delta_pct'])('rejects a withheld result that still has %s', (name) => {
+      for (const value of [0, 3]) expect(accepts({ ...withheld, status: 'hide', [name]: value }), String(value)).toBe(false);
+    });
+
+    it('rejects a missing number that is not declared as withheld', () => {
+      for (const name of ['origin_active', 'core_active', 'delta_pct']) expect(accepts({ ...measured, [name]: null }), name).toBe(false);
+      expect(accepts({ ...unavailable, core_active: null })).toBe(false);
+      expect(accepts({ ...unavailable, delta_pct: 0 })).toBe(false);
+      expect(accepts({ ...measured, reason: 'small_sample' })).toBe(false);
+    });
+
+    it('always says whether it is withheld', () => {
+      for (const value of [unavailable, measured, { ...withheld, status: 'ok' }]) expect(accepts({ ...value, suppressed: undefined })).toBe(false);
+    });
+  });
+
   it('shows both touch views in the overview', () => {
     const credit = {
       credit_kind: 'unattributed',
@@ -200,7 +234,7 @@ describe('cost and reconciliation', () => {
       attribution: [credit],
       cost: uncosted,
       data_health: {
-        reconciliation: { status: 'unavailable', origin_active: null, core_active: 0, delta_pct: null },
+        reconciliation: { status: 'unavailable', suppressed: false, origin_active: null, core_active: 12, delta_pct: null },
         unknown_new_refs: null,
         registry_snapshot_age_s: null,
         default_partition_rows: null,
@@ -211,6 +245,10 @@ describe('cost and reconciliation', () => {
     expect(OverviewDtoSchema.safeParse({ ...overview, attribution: [{ ...credit, source_bucket_id: ID }] }).success).toBe(false);
     expect(
       OverviewDtoSchema.safeParse({ ...overview, now: { ...overview.now, click_origin_mode: 'edge' } }).success,
+    ).toBe(false);
+    const undeclared = { status: 'unavailable', origin_active: null, core_active: 3, delta_pct: null };
+    expect(
+      OverviewDtoSchema.safeParse({ ...overview, data_health: { ...overview.data_health, reconciliation: undeclared } }).success,
     ).toBe(false);
   });
 });

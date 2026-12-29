@@ -123,6 +123,12 @@ function poolMax(cap: number) {
 const NodeEnvSchema = z.enum(['development', 'test', 'production']).default('production');
 export type NodeEnv = z.infer<typeof NodeEnvSchema>;
 
+/** The commit of a release image. An image built without the build argument carries an empty value. */
+const gitSha = z
+  .union([z.string().regex(/^[0-9a-f]{7,40}$/), z.literal('')])
+  .transform((sha) => sha || undefined)
+  .optional();
+
 const ledgerLocationShape = {
   ERASURE_LEDGER_BACKEND: ErasureLedgerBackendSchema,
   ERASURE_LEDGER_AUTH_MODE: ErasureLedgerAuthModeSchema,
@@ -185,6 +191,7 @@ const dlqLocationShape = {
 export const WebEnvSchema = z
   .object({
     NODE_ENV: NodeEnvSchema,
+    GIT_SHA: gitSha,
     DATABASE_URL: postgresUrl,
     DB_POOL_MAX: poolMax(POOL_WEB_MAX),
     BETTER_AUTH_SECRET: text,
@@ -216,6 +223,7 @@ export const WebEnvSchema = z
 export const WorkerEnvSchema = z
   .object({
     NODE_ENV: NodeEnvSchema,
+    GIT_SHA: gitSha,
     WORKER_DATABASE_URL: postgresUrl,
     WORKER_POOL_MAX: poolMax(POOL_WORKER_MAX),
     VAULT_WRAP_PUBLIC_KEY_B64: Key32B64Schema,
