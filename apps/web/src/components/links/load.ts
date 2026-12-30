@@ -1,6 +1,7 @@
 import type { LinksTableDto } from '@waggle/contracts/dtos';
 import type { TenantTx } from '@waggle/db';
 import { loadLinksTable } from '../../app/api/views/_lib/links';
+import { loadProgramContext, loadRunStatus, type RunStatus } from '../../app/api/views/_lib/program';
 import { ApiError } from '../../lib/errors';
 
 export interface LinkTargets {
@@ -47,11 +48,12 @@ export async function hasLaborRate(trx: TenantTx, orgId: string, programId: stri
 /** An old bookmark may name a goal that is gone. The page then shows the default goal and says so. */
 export async function loadTable(
   trx: TenantTx, orgId: string, programId: string, goal: string | undefined,
-): Promise<{ table: LinksTableDto; isGoalUnknown: boolean }> {
+): Promise<{ table: LinksTableDto; isGoalUnknown: boolean; run: RunStatus | null }> {
+  const run = await loadRunStatus(trx, await loadProgramContext(trx, orgId, programId, undefined));
   try {
-    return { table: await loadLinksTable(trx, orgId, programId, goal), isGoalUnknown: false };
+    return { run, table: await loadLinksTable(trx, orgId, programId, goal), isGoalUnknown: false };
   } catch (error) {
     if (!(error instanceof ApiError) || error.code !== 'unknown_goal') throw error;
-    return { table: await loadLinksTable(trx, orgId, programId, undefined), isGoalUnknown: true };
+    return { run, table: await loadLinksTable(trx, orgId, programId, undefined), isGoalUnknown: true };
   }
 }

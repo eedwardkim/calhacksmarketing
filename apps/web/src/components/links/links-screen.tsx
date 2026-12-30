@@ -1,8 +1,9 @@
 'use client';
 
-import { Banner, Button } from '@waggle/ui';
+import { Banner, Button, formatTimestamp } from '@waggle/ui';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import type { RunStatus } from '../../app/api/views/_lib/program';
 import { createApiClient } from '../../lib/api-client';
 import { RequestError } from '../shared/request-error';
 import { useRequest } from '../shared/use-request';
@@ -25,11 +26,13 @@ export interface LinksScreenProps {
   canWrite: boolean;
   isSealed: boolean;
   targets: LinkTargets;
+  run: RunStatus | null;
+  windowDays: number;
 }
 
 type Form = { kind: 'new' } | { kind: 'promote'; row: RowView };
 
-export function LinksScreen({ orgId, programId, timezone, table, labels, group, goal, view, basis, canWrite, isSealed, targets }: LinksScreenProps) {
+export function LinksScreen({ orgId, programId, timezone, table, labels, group, goal, view, basis, canWrite, isSealed, targets, run, windowDays }: LinksScreenProps) {
   const router = useRouter();
   const [inspectedId, setInspectedId] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
@@ -39,7 +42,7 @@ export function LinksScreen({ orgId, programId, timezone, table, labels, group, 
 
   return (
     <>
-      {labels.hasRun ? null : <FirstRun orgId={orgId} programId={programId} canRun={canWrite && !isSealed} onDone={refresh} />}
+      <AttributionRun orgId={orgId} programId={programId} timezone={timezone} run={run} windowDays={windowDays} canRun={canWrite && !isSealed} onDone={refresh} />
       {canWrite ? <div className="wg-actions links-actions"><Button variant="primary" onClick={() => setForm({ kind: 'new' })}>New link</Button></div> : null}
       <div className="wg-split" data-open={inspected !== null || undefined}>
         <LinksTable
@@ -63,18 +66,38 @@ export function LinksScreen({ orgId, programId, timezone, table, labels, group, 
   );
 }
 
-function FirstRun({ orgId, programId, canRun, onDone }: { orgId: string; programId: string; canRun: boolean; onDone: () => void }) {
-  const { pending, error, run } = useRequest();
+interface AttributionRunProps {
+  orgId: string;
+  programId: string;
+  timezone: string;
+  run: RunStatus | null;
+  windowDays: number;
+  canRun: boolean;
+  onDone: () => void;
+}
+
+/** Stays on the page after the first run: new conversions do not start another one by themselves. */
+export function AttributionRun({ orgId, programId, timezone, run, windowDays, canRun, onDone }: AttributionRunProps) {
+  const { pending, error, run: send } = useRequest();
   const start = () =>
-    run(async () => {
-      await createApiClient(orgId).call('POST', `/api/programs/${programId}/attribution-runs`, { body: {} });
+    send(async () => {
+      // The window of the run it replaces. Without one the route would go back to its default.
+      await createApiClient(orgId).call('POST', `/api/programs/${programId}/attribution-runs`, { body: { window_days: windowDays } });
       onDone();
     });
   return (
-    <Banner tone="stale">
-      <p>No attribution run yet. Conversion and cost-per-goal columns stay empty until one has finished.</p>
+    <Banner tone={run && !run.isStale ? 'unavailable' : 'stale'}>
+      <p>{runNote(run, timezone)}</p>
       {canRun ? <div className="wg-actions"><Button disabled={pending} onClick={() => void start()}>{pending ? 'Running…' : 'Run attribution'}</Button></div> : null}
       <RequestError error={error} />
     </Banner>
   );
+}
+
+function runNote(run: RunStatus | null, timezone: string): string {
+  if (!run) return 'No attribution run yet. Conversion and cost-per-goal columns stay empty until one has finished.';
+  const asOf = formatTimestamp(run.asOf, timezone);
+  return run.isStale
+    ? `Conversion and cost-per-goal columns are out of date. They come from the attribution run of ${asOf}, and conversions or touches have changed since. Clicks and costs are current.`
+    : `Conversion and cost-per-goal columns come from the attribution run of ${asOf}.`;
 }

@@ -20,7 +20,7 @@ export default async function LinksPage({ params, searchParams }: { params: Prom
     const query = await searchParams;
     const { orgId, orgParam, program } = context;
     const canWrite = hasRole(context, WRITE_ROLES);
-    const { table, isGoalUnknown, targets, isLaborCosted } = await withTenantTx(db, orgId, async (trx) => ({
+    const { table, isGoalUnknown, run, targets, isLaborCosted } = await withTenantTx(db, orgId, async (trx) => ({
       ...(await loadTable(trx, orgId, program.id, firstParam(query.goal))),
       targets: canWrite ? await loadLinkTargets(trx, orgId, program.id) : { buckets: [], destinations: [], hosts: [], tags: [] },
       isLaborCosted: await hasLaborRate(trx, orgId, program.id),
@@ -44,7 +44,7 @@ export default async function LinksPage({ params, searchParams }: { params: Prom
         />
         <LinksScreen
           orgId={orgId} programId={program.id} timezone={table.timezone} table={rows} group={group} goal={table.goal_stage_key} view={view} basis={basis} canWrite={canWrite}
-          isSealed={program.sealedAt !== null} targets={targets}
+          isSealed={program.sealedAt !== null} targets={targets} run={run} windowDays={table.window_days}
           labels={{
             goal: goalLabel, currency: table.currency, hasRun: table.attribution_run_id !== null,
             view: view === 'first' ? 'First touch' : 'Last touch', basis: basis === 'cash' ? 'Cash' : 'Loaded',

@@ -6,17 +6,18 @@ import { sql } from 'kysely';
 import type { ContactSummary } from '../../../../../components/overview/audience';
 import type { OverviewData } from '../../../../../components/overview/overview-screen';
 import { loadOverview } from '../../../../api/views/_lib/overview';
-import { loadProgramContext } from '../../../../api/views/_lib/program';
+import { loadProgramContext, loadRunStatus } from '../../../../api/views/_lib/program';
 
 export async function loadOverviewPage(trx: TenantTx, orgId: string, programId: string, goalKey: string | undefined): Promise<OverviewData> {
   // The stages here leave out hidden ones, so naming one of those reads like any other unknown goal.
-  const { stages, run } = await loadProgramContext(trx, orgId, programId, undefined);
+  const context = await loadProgramContext(trx, orgId, programId, undefined);
+  const { stages } = context;
   const unknownGoal = Boolean(goalKey) && !stages.some(({ key }) => key === goalKey);
   return {
+    run: await loadRunStatus(trx, context),
     overview: await loadOverview(trx, orgId, programId, unknownGoal ? undefined : goalKey || undefined),
     goals: stages.map(({ key, label }) => ({ value: key, label })),
     unknownGoal,
-    hasRun: run !== null,
     contacts: await loadContacts(trx, orgId, programId),
     partners: await countPartners(trx, orgId),
   };

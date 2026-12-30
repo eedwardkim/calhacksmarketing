@@ -41,7 +41,7 @@ export const dollarOverview: OverviewData = {
   },
   goals: [{ value: 'started', label: 'Started' }, { value: 'submitted', label: 'Submitted' }, { value: 'checked_in', label: 'Checked in' }],
   unknownGoal: false,
-  hasRun: true,
+  run: { asOf: '2026-10-03T09:30:00.000Z', isStale: false },
   contacts: null,
   partners: null,
 };
@@ -65,7 +65,7 @@ export const euroOverview: OverviewData = {
   },
   goals: [{ value: 'rsvp_created', label: 'RSVP created' }, { value: 'purchased', label: 'Purchased' }],
   unknownGoal: false,
-  hasRun: false,
+  run: null,
   contacts: null,
   partners: null,
 };

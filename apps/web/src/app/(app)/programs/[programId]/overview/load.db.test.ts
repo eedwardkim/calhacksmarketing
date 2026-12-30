@@ -35,7 +35,7 @@ const setMode = (program: TestProgram, privacy: string, cookies: string) =>
 describe('goal', () => {
   it('offers the funnel stages and starts with the primary one', async () => {
     const data = await load(await createProgram(harness));
-    expect(data).toMatchObject({ unknownGoal: false, hasRun: false, overview: { goal_stage_key: 'ordered' } });
+    expect(data).toMatchObject({ unknownGoal: false, run: null, overview: { goal_stage_key: 'ordered' } });
     expect(data.goals).toEqual([{ value: 'started', label: 'Started' }, { value: 'ordered', label: 'Ordered' }, { value: 'attended', label: 'Attended' }]);
   });
 
@@ -57,10 +57,17 @@ describe('goal', () => {
     expect(JSON.stringify(data)).not.toMatch(/attended/i);
   });
 
-  it('knows whether a run has assigned credit', async () => {
+  it('knows whether the credit still belongs to the counts next to it', async () => {
     const program = await createProgram(harness);
+    await program.convert({ count: 10 });
     await program.attribute();
-    expect((await load(program)).hasRun).toBe(true);
+    expect((await load(program)).run).toEqual({ asOf: expect.any(String), isStale: false });
+
+    await program.convert({ count: 90 });
+    const { run, overview } = await load(program);
+    expect(overview.headline).toBe('Ordered: 100 so far.');
+    expect(overview.attribution.find(({ credit_kind }) => credit_kind === 'unattributed')?.last_touch_credit_micros).toBe(10_000_000);
+    expect(run?.isStale).toBe(true);
   });
 });
 

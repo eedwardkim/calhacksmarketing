@@ -69,6 +69,46 @@ function windowDaysOf(value: number | null) {
   return ATTRIBUTION_WINDOW_DAYS_ALLOWED.find((allowed) => allowed === value) ?? ATTRIBUTION_WINDOW_DAYS_DEFAULT;
 }
 
+export interface RunStatus {
+  /** The run knows what was stored by then, and nothing later. */
+  asOf: string;
+  /** A new run would work with other conversions or touches than this one did. */
+  isStale: boolean;
+}
+
+/**
+ * Tells how current the active run is, because clicks, costs and stage counts next to its credits are live.
+ * Read it ahead of the credits: a run that commits in between then makes them look too old, never too new.
+ *
+ * Every conversion a run saw has one last-touch credit, so the two sets are compared directly. That also finds
+ * one that was withdrawn since. A touch leaves no such trace, and no column says when it was stored. Its UUIDv7
+ * does: ids above the run's own were created after the run had started. Hidden stages never count, so that the
+ * answer gives nothing about them away.
+ */
+export async function loadRunStatus(trx: TenantTx, { orgId, program, run, stages }: ProgramContext): Promise<RunStatus | null> {
+  if (!run) return null;
+  const stageIds = stages.map((stage) => stage.id);
+  const { rows } = await sql<{ as_of: Date; is_stale: boolean }>`
+    select r.ingestion_watermark as as_of,
+      exists (
+        select from conversion c
+        left join attribution_credit a on a.org_id = c.org_id and a.run_id = r.id and a.conversion_id = c.id and a.view = 'last_touch'
+        where c.org_id = r.org_id and c.program_id = r.program_id and c.stage_id = any(${stageIds}::uuid[])
+          and (c.current_state = 'active') <> (a.id is not null)
+      ) or exists (
+        select from touch t
+        join conversion c on c.org_id = t.org_id and c.program_id = t.program_id and c.subject_id = t.subject_id
+        where t.org_id = r.org_id and t.program_id = r.program_id and t.id > r.id
+          and c.stage_id = any(${stageIds}::uuid[]) and c.current_state = 'active'
+          and t.arrived_at between c.entered_at - make_interval(hours => r.window_days * 24) and c.entered_at
+      ) as is_stale
+    from attribution_run r
+    where r.org_id = ${orgId} and r.program_id = ${program.id} and r.id = ${run.id}
+  `.execute(trx);
+  const [status] = rows;
+  return status ? { asOf: status.as_of.toISOString(), isStale: status.is_stale } : null;
+}
+
 export interface ClickRow {
   source_bucket_id: string | null;
   placement_ref_id: string | null;

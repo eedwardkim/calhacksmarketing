@@ -113,6 +113,17 @@ describe('attribution', () => {
     expect(html).toContain('up to 30 days before');
   });
 
+  it('dates its run, and says when the credit is out of date', () => {
+    const { run } = dollarOverview;
+    const current = partOf(render(dollarOverview), 'Attribution');
+    expect(current).toContain('It comes from the attribution run of 2026-10-03 02:30 PDT.');
+    expect(current).not.toContain('out of date');
+    const late = partOf(render({ ...dollarOverview, run: run && { ...run, isStale: true } }), 'Attribution');
+    expect(late).toMatch(/data-tone="stale"><p>This credit is out of date/);
+    expect(late).toContain('It comes from the attribution run of 2026-10-03 02:30 PDT.');
+    expect(partOf(render(euroOverview), 'Attribution')).not.toMatch(/out of date|attribution run of/);
+  });
+
   it('tells a missing run from a small group and from a zero', () => {
     expect(rowOf(render(euroOverview), 'Newsletter')).toContain('No attribution run yet');
     const small = render(withOverview(dollarOverview, { attribution: [creditRow('Radio', null, 0)] }));

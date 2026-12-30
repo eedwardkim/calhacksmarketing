@@ -114,12 +114,17 @@ test('promotes a hand-tagged link, says when the edge does not have it yet, and 
   await expect(drawer.locator('.wg-qr')).toHaveCount(0);
 });
 
-test('offers a first attribution run where there is none', async ({ page, signIn }) => {
+test('offers a first attribution run where there is none, and further ones after it', async ({ page, signIn }) => {
   await signIn('owner');
   await page.goto(`/programs/${SIBLING_PROGRAM}/links`);
   await expect(page.getByText('No attribution run yet. Conversion')).toBeVisible();
   await page.getByRole('button', { name: 'Run attribution' }).click();
   await expect(page.getByText('No attribution run yet. Conversion')).toBeHidden();
+  await expect(page.getByText('columns come from the attribution run of')).toBeVisible();
+
+  const again = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/attribution-runs'));
+  await page.getByRole('button', { name: 'Run attribution' }).click();
+  expect((await again).status()).toBe(201);
 });
 
 test('has no Incomplete view for a tenant without progress tracking', async ({ page, signIn }) => {

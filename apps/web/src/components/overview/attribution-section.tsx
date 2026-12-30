@@ -1,12 +1,15 @@
 import { CREDIT_TOTAL_MICROS } from '@waggle/contracts/constants';
 import type { AttributionSummaryRow } from '@waggle/contracts/dtos';
-import { formatCount, Section, Status, Table, Unavailable } from '@waggle/ui';
+import { Banner, formatCount, formatTimestamp, Section, Status, Table, Unavailable } from '@waggle/ui';
+import type { RunStatus } from '../../app/api/views/_lib/program';
 import { ProvenanceNote } from '../shared/provenance';
 import { WITHHELD_NOTE } from './withheld';
 
 interface AttributionSectionProps {
   rows: readonly AttributionSummaryRow[];
   windowDays: number;
+  timezone: string;
+  run: RunStatus | null;
   /** Why there is no credit at all, or null when a run has assigned some. */
   missing: 'no_goal' | 'no_run' | null;
 }
@@ -16,14 +19,23 @@ const MISSING = {
   no_run: { reason: 'No attribution run yet', note: 'No attribution run yet. Credit appears here after the first one.' },
 };
 
-export function AttributionSection({ rows, windowDays, missing }: AttributionSectionProps) {
+export function AttributionSection({ rows, windowDays, timezone, run, missing }: AttributionSectionProps) {
   const reason = missing === null ? 'Not shown, because the group is too small' : MISSING[missing].reason;
   const credit = (micros: number | null) => (micros === null ? <Unavailable reason={reason} /> : formatCount(micros / CREDIT_TOTAL_MICROS));
   return (
     <Section title="Attribution">
+      {missing === null && run?.isStale ? (
+        <Banner tone="stale">
+          <p>
+            This credit is out of date: conversions or touches have changed since the run, so it need not match the counts above. Unless the cycle is sealed,
+            a new run can be started on the Links page.
+          </p>
+        </Banner>
+      ) : null}
       <p className="wg-secondary insights-note">
         First touch and last touch answer different questions. Neither view is the ranking.
         {missing === null ? ` Credit is in whole conversions, for touches up to ${windowDays} days before the conversion.` : null}
+        {missing === null && run ? ` It comes from the attribution run of ${formatTimestamp(run.asOf, timezone)}.` : null}
       </p>
       <Table
         label="Credit by source, first touch and last touch"
