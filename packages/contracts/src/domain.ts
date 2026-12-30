@@ -254,6 +254,36 @@ export const ReconciliationResultSchema = z.discriminatedUnion('status', [
 ]);
 export type ReconciliationResult = z.infer<typeof ReconciliationResultSchema>;
 
+/**
+ * The result as the Overview shows it (§6). For a small group only the status is left: any one of the
+ * three numbers would give the others away.
+ */
+export const OverviewReconciliationSchema = z.union([
+  z.strictObject({
+    status: z.literal('unavailable'),
+    suppressed: z.literal(false),
+    origin_active: CountSchema.nullable(),
+    core_active: CountSchema,
+    delta_pct: z.null(),
+  }),
+  z.strictObject({
+    status: z.enum(['ok', 'warn', 'hide']),
+    suppressed: z.literal(false),
+    origin_active: CountSchema,
+    core_active: CountSchema,
+    delta_pct: z.number().nonnegative(),
+  }),
+  z.strictObject({
+    status: z.enum(['unavailable', 'ok', 'warn', 'hide']),
+    suppressed: z.literal(true),
+    reason: z.literal('small_sample'),
+    origin_active: z.null(),
+    core_active: z.null(),
+    delta_pct: z.null(),
+  }),
+]);
+export type OverviewReconciliation = z.infer<typeof OverviewReconciliationSchema>;
+
 export interface CanonicalAggregateRow {
   row_key: string;
   label: string;

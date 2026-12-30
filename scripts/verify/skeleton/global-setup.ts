@@ -25,10 +25,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
   try {
     await migrate({ connectionString: database.migratorUrl });
     for (const tenant of Object.values(tenants)) await seedTenantFixture(database.migratorUrl, tenant);
-    const web = await startWeb({
-      DATABASE_URL: database.appWebUrl,
-      B0_SKELETON_ORG_IDS: Object.values(tenants).map((tenant) => tenant.org_id).join(','),
-    });
+    const web = await startWeb({ DATABASE_URL: database.appWebUrl });
     project.provide('skeleton', {
       webUrl: web.url, webPid: web.pid, databaseName: database.name,
       migratorUrl: database.migratorUrl, appWebUrl: database.appWebUrl, appWorkerUrl: database.appWorkerUrl,

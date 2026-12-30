@@ -5,6 +5,7 @@ import { createAppWebPool, createDb, type Database, isPgError, type TenantTx, wi
 import type { Kysely } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { webhookGenericConnector } from '../../../packages/connector-sdk/src/index';
 import { hiveConnector } from '../../../packages/connectors/hive/src/index';
 import { idOf, readGolden, rowsOf, tenants } from './lib/fixtures';
 
@@ -103,5 +104,11 @@ describe('golden data stays valid against the contracts', () => {
 
   it('stores the manifest the progress-capable connector really declares', () => {
     expect(rowsOf(tenant, 'connection').map((row) => row.capability_manifest_json)).toEqual([hiveConnector.manifest]);
+  });
+
+  it('stores the manifest of the generic webhook connector for the tenants that use it', () => {
+    for (const other of [tenants.nonHive, tenants.collision]) {
+      expect(rowsOf(other, 'connection').map((row) => row.capability_manifest_json), other.fixture).toEqual([webhookGenericConnector.manifest]);
+    }
   });
 });

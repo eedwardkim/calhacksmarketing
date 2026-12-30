@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { POOL_WEB_MAX, POOL_WORKER_MAX } from './constants';
 import { ErasureLedgerAuthModeSchema, ErasureLedgerBackendSchema } from './enums';
-import { Iso8601Schema, Key32B64Schema, KidSchema, UuidSchema } from './primitives';
+import { decodeKey32, Iso8601Schema, Key32B64Schema, KidSchema, UuidSchema } from './primitives';
 
 // V3 §9.5. Each runtime parses only the variables its scope column grants it.
 
@@ -123,6 +123,18 @@ function poolMax(cap: number) {
 const NodeEnvSchema = z.enum(['development', 'test', 'production']).default('production');
 export type NodeEnv = z.infer<typeof NodeEnvSchema>;
 
+/** The commit of a release image. An image built without the build argument carries an empty value. */
+const gitSha = z
+  .union([z.string().regex(/^[0-9a-f]{7,40}$/), z.literal('')])
+  .transform((sha) => sha || undefined)
+  .optional();
+
+/** Not a secret. Templates pass every variable they know, so one that is not set arrives as an empty value. */
+const optionalUuid = z
+  .union([UuidSchema.transform((value) => value.toLowerCase()), z.literal('')])
+  .transform((value) => value || undefined)
+  .optional();
+
 const ledgerLocationShape = {
   ERASURE_LEDGER_BACKEND: ErasureLedgerBackendSchema,
   ERASURE_LEDGER_AUTH_MODE: ErasureLedgerAuthModeSchema,
@@ -145,6 +157,46 @@ function requireLedgerLocation(env: LedgerLocation, ctx: z.RefinementCtx): void 
   }
 }
 
+const INCOMPLETE_BINDING_VARS = ['INCOMPLETE_ALLOWED_ORG_ID', 'INCOMPLETE_ALLOWED_CONNECTION_ID'] as const;
+
+/** Both name the one connection that may use the global /incomplete origin (§4.3). Half a binding is a mistake. */
+function requireIncompleteBindingPair(env: Partial<Record<(typeof INCOMPLETE_BINDING_VARS)[number], string | undefined>>, ctx: z.RefinementCtx): void {
+  // Refinements also run after a failed format check. Those variables are reported already.
+  if (ctx.issues.some((issue) => (INCOMPLETE_BINDING_VARS as readonly unknown[]).includes(issue.path?.[0]))) return;
+  const missing = INCOMPLETE_BINDING_VARS.filter((name) => env[name] === undefined);
+  if (missing.length !== 1) return;
+  ctx.addIssue({ code: 'custom', ...fail('incomplete_binding_pair_incomplete', missing) });
+}
+
+interface WrapKeyVars {
+  VAULT_WRAP_PUBLIC_KEY_B64: string;
+  VAULT_WRAP_PUBLIC_KID: number;
+  VAULT_WRAP_PRIVATE_KEYS_JSON: VaultPrivateKeyring;
+}
+
+/**
+ * The key id is stored with every secret, so it must name the key that really seals it. It may differ from
+ * active_kid: during a rotation the worker holds the new key before web and worker switch to it.
+ */
+function requireWrapKeyInRing(env: WrapKeyVars, ctx: z.RefinementCtx): void {
+  // Refinements also run after a failed format check. Those variables are reported already.
+  if (ctx.issues.some((issue) => String(issue.path?.[0]).startsWith('VAULT_WRAP_'))) return;
+  const { keys } = env.VAULT_WRAP_PRIVATE_KEYS_JSON;
+  const kid = String(env.VAULT_WRAP_PUBLIC_KID);
+  const entry = Object.hasOwn(keys, kid) ? keys[kid] : undefined;
+  if (!entry) {
+    ctx.addIssue({ code: 'custom', ...fail('wrap_kid_missing', ['VAULT_WRAP_PUBLIC_KID']) });
+  } else if (!sameKey(entry.pub_b64, env.VAULT_WRAP_PUBLIC_KEY_B64)) {
+    ctx.addIssue({ code: 'custom', ...fail('wrap_pubkey_mismatch', ['VAULT_WRAP_PUBLIC_KID']) });
+  }
+}
+
+/** Compares bytes: the same key can be written in either base64 alphabet, with or without padding. */
+function sameKey(a: string, b: string): boolean {
+  const other = decodeKey32(b);
+  return decodeKey32(a).every((byte, i) => byte === other[i]);
+}
+
 const dlqLocationShape = {
   R2_DLQ_BUCKET: text,
   R2_DLQ_ENDPOINT: httpUrl,
@@ -156,6 +208,7 @@ const dlqLocationShape = {
 export const WebEnvSchema = z
   .object({
     NODE_ENV: NodeEnvSchema,
+    GIT_SHA: gitSha,
     DATABASE_URL: postgresUrl,
     DB_POOL_MAX: poolMax(POOL_WEB_MAX),
     BETTER_AUTH_SECRET: text,
@@ -163,6 +216,7 @@ export const WebEnvSchema = z
     GOOGLE_CLIENT_ID: text,
     GOOGLE_CLIENT_SECRET: text,
     VAULT_WRAP_PUBLIC_KEY_B64: Key32B64Schema,
+    VAULT_WRAP_PUBLIC_KID: kidText,
     INGEST_HMAC_KEYS_JSON: jsonVar(HmacKeyringSchema),
     REGISTRY_SIGNING_KID: kidText,
     REGISTRY_SIGNING_PRIVATE_KEY_B64: Key32B64Schema,
@@ -177,18 +231,25 @@ export const WebEnvSchema = z
     CLOUDFLARE_API_TOKEN: text,
     CLOUDFLARE_KV_NAMESPACE_ID: text,
     INCOMPLETE_ORIGIN_URL: httpUrl,
+    INCOMPLETE_ALLOWED_ORG_ID: optionalUuid,
+    INCOMPLETE_ALLOWED_CONNECTION_ID: optionalUuid,
     INCOMPLETE_SERVICE_TOKEN: text,
     INCOMPLETE_ASSERTION_KID: text,
     INCOMPLETE_ASSERTION_PRIVATE_KEY_B64: Key32B64Schema,
   })
-  .superRefine(requireLedgerLocation);
+  .superRefine((env, ctx) => {
+    requireLedgerLocation(env, ctx);
+    requireIncompleteBindingPair(env, ctx);
+  });
 
 export const WorkerEnvSchema = z
   .object({
     NODE_ENV: NodeEnvSchema,
+    GIT_SHA: gitSha,
     WORKER_DATABASE_URL: postgresUrl,
     WORKER_POOL_MAX: poolMax(POOL_WORKER_MAX),
     VAULT_WRAP_PUBLIC_KEY_B64: Key32B64Schema,
+    VAULT_WRAP_PUBLIC_KID: kidText,
     VAULT_WRAP_PRIVATE_KEYS_JSON: jsonVar(VaultPrivateKeyringSchema),
     MESSAGE_HASH_KEY_B64: Key32B64Schema,
     ERASURE_LEDGER_KEYS_JSON: jsonVar(HmacKeyringSchema),
@@ -201,6 +262,7 @@ export const WorkerEnvSchema = z
   })
   .superRefine((env, ctx) => {
     requireLedgerLocation(env, ctx);
+    requireWrapKeyInRing(env, ctx);
     if (env.ERASURE_LEDGER_AUTH_MODE !== 's3_keys') return;
     for (const name of ['ERASURE_LEDGER_ACCESS_KEY_ID', 'ERASURE_LEDGER_SECRET_ACCESS_KEY'] as const) {
       if (env[name] === undefined) ctx.addIssue({ code: 'custom', ...fail('required_for_s3_keys', [name]) });

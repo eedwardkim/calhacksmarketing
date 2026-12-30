@@ -1,7 +1,11 @@
 import { createAttributionEnginePort } from '@waggle/attribution';
 import { createAuthGuardPort, createRateLimitPort } from '@waggle/auth';
-import { type ConnectorRegistry, createConnectorRegistry } from '@waggle/connector-sdk';
+import {
+  assertDistinctConnectorTypes, type ConnectorRegistry, createConnectorRegistry, createDeliveryWebhookRegistry, type DeliveryWebhookRegistry,
+  webhookGenericConnector,
+} from '@waggle/connector-sdk';
 import { hiveConnector } from '@waggle/connectors-hive';
+import { sendgridDeliveryWebhook } from '@waggle/connectors-sendgrid';
 import type {
   AttributionEnginePort, AuthGuardPort, EdgePublisherPort, ErasureLedgerPort, IngestPipelinePort, MetricsEnginePort,
   ProvenanceFirewallPort, QrRendererPort, RateLimitPort, RegistrySnapshotPort, TrafficClassifierPort, VaultPort,
@@ -22,6 +26,7 @@ import { getWebEnv } from './env';
 export interface WebContainer {
   db: Kysely<Database>;
   connectors: ConnectorRegistry;
+  deliveryWebhooks: DeliveryWebhookRegistry;
   authGuard: AuthGuardPort;
   rateLimit: RateLimitPort;
   vault: VaultPort;
@@ -39,7 +44,9 @@ export interface WebContainer {
 let cached: WebContainer | undefined;
 
 /**
- * Composition root. Lanes replace the factory inside their own package; this file does not change.
+ * Composition root. Lanes replace the factory inside their own package. The two lists that grow here are
+ * `connectors` and `deliveryWebhooks`: the integration owner appends every newly installed connector to the
+ * one that matches its kind, never to both.
  * A port whose lane has not landed throws PortNotImplementedError on first use, not at boot.
  */
 export function getContainer(): WebContainer {
@@ -47,9 +54,13 @@ export function getContainer(): WebContainer {
   const env = getWebEnv();
   const db = getDb();
   const erasureLedger = createErasureLedgerPort({ env });
+  const connectors = createConnectorRegistry([webhookGenericConnector, hiveConnector]);
+  const deliveryWebhooks = createDeliveryWebhookRegistry([sendgridDeliveryWebhook]);
+  assertDistinctConnectorTypes(connectors, deliveryWebhooks);
   cached = {
     db,
-    connectors: createConnectorRegistry([hiveConnector]),
+    connectors,
+    deliveryWebhooks,
     authGuard: createAuthGuardPort({ db, env }),
     rateLimit: createRateLimitPort({ db }),
     vault: createVaultPort({ env }),

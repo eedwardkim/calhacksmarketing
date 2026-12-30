@@ -1,0 +1,23 @@
+/* Overview and Learnings. */
+.insights-goal {
+  grid-template-columns: minmax(0, 240px) auto;
+  justify-content: start;
+  align-items: end;
+  margin-block: 12px;
+}
+.insights-headline {
+  margin: 0;
+  font-size: 15px;
+}
+.insights-note {
+  max-width: 76ch;
+  margin: 0;
+}
+.insights-note > p {
+  margin: 0 0 4px;
+}
+.insights-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}

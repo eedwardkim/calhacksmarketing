@@ -1,0 +1,70 @@
+# Checks that are too slow for a pull request (V3 §11). A drill runs as soon as a lane adds a test file whose
+# name contains its id, for example tm-d-01-restore.db.test.ts. Until then it is reported as not implemented.
+name: nightly-drills
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-drills
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: fast-check with 2,000 cases per property
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - run: bash .github/workflows/scripts/fuzz.sh
+
+  find-drills:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      drills: ${{ steps.find.outputs.drills }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        run: bash .github/workflows/scripts/find-drills.sh >>"$GITHUB_OUTPUT"
+
+  drill:
+    name: ${{ matrix.drill }}
+    needs: find-drills
+    if: needs.find-drills.outputs.drills != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        drill: ${{ fromJSON(needs.find-drills.outputs.drills) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: waggle
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d waggle" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/actions/setup-workspace
+      - run: bash .github/workflows/scripts/setup-postgres.sh
+      # Without --project, vitest picks the project, and with it the database setup, from the file name.
+      - run: pnpm exec vitest run "$DRILL"
+        env:
+          DRILL: ${{ matrix.drill }}

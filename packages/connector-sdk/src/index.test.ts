@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createConnectorRegistry, defineConnector, type ConnectorDefinition } from './index';
+import collisionTenant from '../../../infra/fixtures/golden/org_collision_b.json';
+import webhookTenant from '../../../infra/fixtures/golden/org_non_hive.json';
+import {
+  createConnectorRegistry, defineConnector, isConversionManifest, requiresProgramBinding, webhookGenericConnector, type ConnectorDefinition,
+} from './index';
 
 const manifest: ConnectorDefinition['manifest'] = {
   supports_arrival_logging: false,
@@ -41,6 +45,22 @@ describe('defineConnector', () => {
 
   it.each(['', 'Webhook', '1st', 'has space', 'a'.repeat(65)])('rejects connector type %j', (connectorType) => {
     expect(() => defineConnector({ connectorType, manifest })).toThrow(RangeError);
+  });
+});
+
+describe('webhookGenericConnector', () => {
+  it.each([webhookTenant, collisionTenant])('declares exactly what the connection of $fixture stores', ({ tables }) => {
+    const connections = tables.flatMap(({ table, rows }) => (table === 'connection' ? (rows as object[]) : []));
+    expect(connections).toEqual([
+      expect.objectContaining({ connector_type: webhookGenericConnector.connectorType, capability_manifest_json: webhookGenericConnector.manifest }),
+    ]);
+  });
+
+  it('is a frozen conversion source for wrapped links that a registry accepts', () => {
+    const { connectorType, manifest: declared } = webhookGenericConnector;
+    expect(Object.isFrozen(declared)).toBe(true);
+    expect([isConversionManifest(declared), requiresProgramBinding(declared)]).toEqual([true, true]);
+    expect(createConnectorRegistry([webhookGenericConnector]).lookup(connectorType)).toEqual(declared);
   });
 });
 

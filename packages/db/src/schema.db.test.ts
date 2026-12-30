@@ -163,13 +163,14 @@ describe('privileges', () => {
         has_table_privilege('app_worker', 'r2_replay_object', 'select') as worker_r2,
         has_table_privilege('app_web', 'edge_unknown_ref_daily', 'delete') as web_unknown_delete,
         has_table_privilege('app_worker', 'edge_unknown_ref_daily', 'insert') as worker_unknown_insert,
+        has_table_privilege('app_worker', 'edge_unknown_ref_daily', 'update') as worker_unknown_update,
         has_table_privilege('app_web', 'schema_migrations', 'select,insert,update,delete') as web_migrations,
         has_table_privilege('app_web', 'audit_log', 'update,delete,truncate') as web_audit_rewrite,
         has_table_privilege('app_worker', 'audit_log', 'update,delete,truncate') as worker_audit_rewrite,
         has_function_privilege('app_worker', 'enqueue_worker_job(text,jsonb,timestamptz,text,text)', 'execute') as worker_enqueue`);
     expect(rows[0]).toEqual({
       web_auth: true, worker_auth: false, web_graphile: false, worker_graphile: true, web_r2: false, worker_r2: true,
-      web_unknown_delete: false, worker_unknown_insert: false, web_migrations: false,
+      web_unknown_delete: false, worker_unknown_insert: true, worker_unknown_update: true, web_migrations: false,
       web_audit_rewrite: false, worker_audit_rewrite: false, worker_enqueue: false,
     });
   });

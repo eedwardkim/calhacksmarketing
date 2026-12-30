@@ -1,0 +1,30 @@
+.people-strip {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.people-strip > p {
+  margin: 0;
+}
+.people-count {
+  margin: 12px 0;
+}
+.people-table :is(td, tbody th) {
+  white-space: nowrap;
+}
+.people-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.people-pages {
+  margin-top: 12px;
+}
+.people-note {
+  margin-left: 8px;
+  color: var(--wg-text-muted);
+  font-size: 12px;
+}
+.people-form {
+  padding-top: 8px;
+}

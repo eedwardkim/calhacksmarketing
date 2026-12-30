@@ -38,6 +38,10 @@ export const AUDIT_ACTIONS = [
   'program.state_changed',
   'cost.superseded',
   'cycle.sealed',
+  'connection.changed',
+  'connection.deleted',
+  'api_key.created',
+  'api_key.revoked',
 ] as const;
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS);
 export type AuditAction = z.infer<typeof AuditActionSchema>;

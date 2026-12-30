@@ -199,12 +199,40 @@ describe('subject-bearing payloads', () => {
     expect(effectiveHmacKeyVersion('legacy-pilot-id', 2)).toBe(2);
   });
 
-  it('applies the null-ref rule to inline_ref', () => {
-    const stage = (inline_ref: unknown) => StageEnteredPayloadSchema.safeParse({ ...stageEntered, inline_ref }).success;
-    expect(stage(null)).toBe(true);
-    expect(stage({ ref: '7K3QXMT' })).toBe(true);
-    expect(stage({ ref: null, utm: { source: 'newsletter', medium: 'email' } })).toBe(true);
-    expect(stage({ ref: null })).toBe(false);
+  describe('inline_ref', () => {
+    const stage = (inline_ref: unknown) => StageEnteredPayloadSchema.safeParse({ ...stageEntered, inline_ref });
+
+    it.each([
+      [null],
+      [{ ref: '7K3QXMT' }],
+      [{ ref: null, utm: { source: 'newsletter', medium: 'email' } }],
+      [{ ref: null }],
+      [{ ref: null, utm: null }],
+      [{ ref: null, utm: {} }],
+      [{ ref: null, utm: { source: '   ' } }],
+      [{ ref: null, via: '7K3QXMT' }],
+    ])('never costs a conversion because it is empty: %j', (inline_ref) => {
+      expect(stage(inline_ref).error).toBeUndefined();
+    });
+
+    it('leaves nothing of a blank utm, so that the pipeline sees it as empty', () => {
+      expect(isNonEmptyUtm(stage({ ref: null, utm: { source: '   ' } }).data?.inline_ref?.utm)).toBe(false);
+    });
+
+    it.each([
+      [{}],
+      [{ ref: '' }],
+      [{ ref: 'x'.repeat(129) }],
+      [{ ref: null, via: '' }],
+      [{ ref: null, utm: { source: EMAIL } }],
+      [{ ref: null, utm: { source: EMAIL.replace('@', '%40') } }],
+      [{ ref: null, utm: { source: 'a\nb' } }],
+      [{ ref: null, utm: { id: 'x' } }],
+      [{ ref: null, arrived_at: 'yesterday' }],
+      [{ ref: null, source: 'x' }],
+    ])('still rejects what is malformed or carries contact data: %j', (inline_ref) => {
+      expect(stage(inline_ref).success).toBe(false);
+    });
   });
 
   it('bounds self_reported_source and rejects control characters in it', () => {

@@ -8,7 +8,13 @@ const nextPlugin = nextRequire('@next/eslint-plugin-next');
 
 const NODE_ONLY = [
   { group: ['node:*'], message: 'Edge-safe code: use Web Crypto / @noble only (V3 §3.1, §3.2).' },
-  { group: ['crypto', 'fs', 'path', 'pg', '@waggle/db', '@waggle/db/*'], message: 'Edge-safe code: Node and database modules are forbidden.' },
+  {
+    group: [
+      'crypto', 'fs', 'path', 'pg', '@waggle/db', '@waggle/db/*', '@waggle/auth', '@waggle/auth/*', '@waggle/vault', '@waggle/vault/*',
+      '@waggle/edge-client', '@waggle/edge-client/*', '@waggle/governance', '@waggle/governance/*',
+    ],
+    message: 'Edge-safe code: Node and database modules are forbidden.',
+  },
 ];
 
 export default tseslint.config(
