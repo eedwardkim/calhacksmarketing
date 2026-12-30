@@ -1,0 +1,94 @@
+.links-clicks {
+  margin: 0;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.links-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.links-actions {
+  justify-content: flex-end;
+  margin-block: 12px;
+}
+.links-table :is(td, tbody th, tfoot th) {
+  white-space: nowrap;
+}
+.links-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 180px;
+}
+.links-toggle-slot {
+  flex: none;
+  width: 24px;
+}
+.links-toggle,
+.links-inspect {
+  min-width: var(--wg-target-min);
+  min-height: var(--wg-target-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.links-inspect {
+  text-align: left;
+  text-decoration: underline transparent;
+  text-underline-offset: 3px;
+}
+.links-inspect:hover {
+  text-decoration-color: currentColor;
+}
+/* Rows of the same table, so the level is shown by the indent and named by the row header. */
+.links-table tr:is([data-row-kind='placement_ref'], [data-row-kind='origin_segment']) > th {
+  padding-left: calc(var(--wg-cell-x) + 32px);
+}
+.links-table tr[data-row-kind='origin_segment'] {
+  color: var(--wg-text-secondary);
+}
+.links-table tr:is([data-row-kind='unregistered_link'], [data-row-kind='site_origin_unknown'], [data-row-kind='unattributed'], [data-row-kind='total']) > th {
+  padding-left: calc(var(--wg-cell-x) + 32px);
+}
+.links-note {
+  margin-left: 6px;
+  color: var(--wg-text-muted);
+  font-size: 12px;
+}
+.links-table .wg-status {
+  margin-left: 6px;
+  font-size: 12px;
+}
+.links-table .wg-table-region {
+  --wg-sticky-bottom: calc(var(--wg-row) * 2);
+}
+.links-table tfoot tr > * {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+}
+.links-table tfoot tr:first-child:not(:last-child) > * {
+  bottom: var(--wg-row);
+  border-top: 1px solid var(--wg-border-divider);
+}
+.links-table tfoot tr[data-row-kind='total'] > * {
+  font-weight: 500;
+}
+.links-versions {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.links-versions li {
+  display: grid;
+}
+.links-form {
+  padding-top: 16px;
+}

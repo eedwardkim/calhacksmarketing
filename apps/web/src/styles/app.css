@@ -1,0 +1,154 @@
+/* Page frame. Components live in @waggle/ui/primitives.css. */
+body {
+  margin: 0;
+}
+.app-frame {
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+.app-skip {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 10;
+  padding: 8px 12px;
+  background: var(--wg-surface);
+  color: var(--wg-text-primary);
+  border: 1px solid var(--wg-border-control);
+}
+.app-skip:focus {
+  top: 8px;
+}
+.app-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  align-items: flex-start;
+  padding: 16px 0;
+  background: var(--wg-surface);
+  border-right: 1px solid var(--wg-border-divider);
+}
+.app-rail > .wg-button {
+  margin-inline: 12px;
+}
+.app-brand {
+  display: grid;
+  padding-inline: 16px;
+}
+.app-brand > :first-child {
+  font-weight: 500;
+}
+.app-rail nav {
+  width: 100%;
+}
+.app-rail ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.app-rail li a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: 14px;
+  border-left: 2px solid transparent;
+  color: var(--wg-text-secondary);
+  text-decoration: none;
+  outline-offset: -2px;
+}
+.app-rail li a:hover,
+.app-rail li a[aria-current] {
+  background: var(--wg-surface-active);
+  color: var(--wg-text-primary);
+}
+.app-rail li a[aria-current] {
+  border-left-color: var(--wg-text-primary);
+}
+.app-main {
+  min-width: 0;
+  padding: 16px 24px 48px;
+}
+.app-main:focus {
+  outline: none;
+}
+.app-title {
+  margin: 16px 0 12px;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.app-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+.app-toolbar .wg-field {
+  width: 180px;
+  max-width: 100%;
+}
+.app-notice {
+  display: grid;
+  place-content: center;
+  min-height: 100dvh;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.app-notice main {
+  max-width: 440px;
+}
+.app-choices {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 900px) {
+  .app-frame {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  .app-rail {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 12px;
+    border-right: 0;
+    border-bottom: 1px solid var(--wg-border-divider);
+  }
+  .app-brand {
+    padding-inline: 0;
+    grid-auto-flow: column;
+    gap: 8px;
+  }
+  .app-rail nav {
+    order: 1;
+  }
+  .app-rail ul {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .app-rail li a {
+    padding-inline: 10px;
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .app-rail li a[aria-current] {
+    border-bottom-color: var(--wg-text-primary);
+  }
+  .app-main {
+    padding: 8px 12px 32px;
+  }
+}
+.app-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}

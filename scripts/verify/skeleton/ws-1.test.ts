@@ -1,13 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import type { EdgeBatchItem } from '@waggle/contracts/dtos';
+import { parseWebEnv } from '@waggle/contracts/env';
 import { verifySignedRef } from '@waggle/contracts/ref-codec';
 import { createAppWebPool, createDb, type Database, withTenantTx } from '@waggle/db';
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { idOf, readGolden, rowsOf, tenants } from './lib/fixtures';
 import { publishToKv, startEdge, startOrigin } from './lib/edge-and-origin';
+import { createTestSession } from '../../../packages/auth/src/testing/session';
 import { recordEdgeClick } from './lib/reference-ingest';
 import { visibleHtml } from './lib/html';
+import { webEnvironment } from './lib/web-server';
 
 const gf07 = readGolden<{ request: { path: string }; expected: { landing_path: string; rollup: object } }>('gf-07');
 const tenant = tenants.hive;
@@ -86,14 +89,30 @@ describe('WS-1: a wrapped, signed click', () => {
     expect(rows).toEqual([{ placement_ref_id: placementId, ...gf07.expected.rollup, click_origin: 'edge_redirect', provenance: 'edge_measured', day, cost_status: 'uncosted', loaded_cents: null }]);
   });
 
-  it('shows exactly one honest row on the running Links page', async () => {
-    const response = await fetch(`${inject('skeleton').webUrl}/programs/${programId}/links`);
-    expect(response.status).toBe(200);
-    const html = visibleHtml(await response.text());
-    expect(html.match(/data-row-kind="placement_ref"/g)).toHaveLength(1);
-    const cell = (name: string) => new RegExp(`data-column="${name}"[^>]*>(?:<span[^>]*>)?([^<]*)`).exec(html)?.[1];
-    expect({ edge: cell('edge_clicks'), origin: cell('origin_arrivals'), mode: cell('click_origin_mode'), first: cell('first_touch'), cost: cell('loaded_cost') })
-      .toEqual({ edge: '1', origin: '0', mode: 'edge', first: '—', cost: '—' });
+  it('shows the click on the running Links page to a signed-in member, and nothing to anybody else', async () => {
+    const page = async (headers: Record<string, string>) => {
+      const response = await fetch(`${inject('skeleton').webUrl}/programs/${programId}/links`, { headers });
+      expect(response.status).toBe(200);
+      return visibleHtml(await response.text());
+    };
+    const member = rowsOf(tenant, 'membership')[0]?.user_id as string;
+    const cookie = await createTestSession({ db, env: parseWebEnv(webEnvironment({ DATABASE_URL: inject('skeleton').appWebUrl })) }, member);
+    const html = await page({ cookie });
+
+    // One link, below its source bucket. Both show the click, neither shows a number that nobody measured.
+    const rows = html.match(/<tr[^>]*data-row-kind="(?:source_bucket|placement_ref)"[\s\S]*?<\/tr>/g) ?? [];
+    expect(rows.filter((row) => row.includes('data-row-kind="placement_ref"'))).toHaveLength(1);
+    const clicked = rows.filter((row) => row.includes('data-column="edge_clicks"'));
+    expect(clicked).toHaveLength(2);
+    for (const row of clicked) {
+      const cell = (name: string) => new RegExp(`data-column="${name}"[^>]*>(?:<span[^>]*>)*([^<]*)`).exec(row)?.[1];
+      expect({ edge: cell('edge_clicks'), origin: cell('origin_arrivals'), mode: /data-click-origin-mode="(\w+)"/.exec(row)?.[1], goal: cell('goal'), cost: cell('cost_per_goal') })
+        .toEqual({ edge: '1', origin: undefined, mode: 'edge', goal: '—', cost: '—' });
+    }
+
+    const signedOut = await page({});
+    expect(signedOut).toContain('Sign in');
+    expect(signedOut).not.toMatch(/data-row-kind|7K3QXMT/);
   });
 
   it('answers an unknown code with 404, mints nothing, and counts it without a tenant', async () => {
