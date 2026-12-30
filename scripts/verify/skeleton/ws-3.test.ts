@@ -1,10 +1,13 @@
 import { type EventEnvelope, EventEnvelopeSchema } from '@waggle/contracts/dtos';
+import { parseWebEnv } from '@waggle/contracts/env';
 import { createAppWebPool, createDb, type Database, withTenantTx } from '@waggle/db';
 import type { Kysely } from 'kysely';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { idOf, readGolden, readGoldenText, tenants } from './lib/fixtures';
+import { createTestSession } from '../../../packages/auth/src/testing/session';
+import { idOf, readGolden, readGoldenText, rowsOf, tenants } from './lib/fixtures';
 import { visibleHtml } from './lib/html';
 import { recordStageEvent, type StageContext } from './lib/reference-ingest';
+import { webEnvironment } from './lib/web-server';
 
 interface StageCase { events: EventEnvelope[]; expected: { reason_codes: string[] } }
 const TENANT_WORDS = /\bhive\b|cal ?hacks|hackathon|stalled|admissions|essays|resume/i;
@@ -54,7 +57,9 @@ describe('WS-3: a tenant without progress tracking and with repeat conversions',
 
   it('hides /incomplete and contains no other tenant vocabulary', async () => {
     const page = async (tenant: (typeof tenants)[keyof typeof tenants]) => {
-      const response = await fetch(`${inject('skeleton').webUrl}/programs/${idOf(tenant, 'program')}/links`);
+      const member = rowsOf(tenant, 'membership')[0]?.user_id as string;
+      const cookie = await createTestSession({ db, env: parseWebEnv(webEnvironment({ DATABASE_URL: inject('skeleton').appWebUrl })) }, member);
+      const response = await fetch(`${inject('skeleton').webUrl}/programs/${idOf(tenant, 'program')}/links`, { headers: { cookie } });
       expect(response.status).toBe(200);
       return visibleHtml(await response.text());
     };

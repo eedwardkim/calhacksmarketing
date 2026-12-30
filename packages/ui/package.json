@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./primitives.css": "./src/primitives.css",
     "./tokens.css": "./src/tokens.css",
     "./*": "./src/*.ts"
   },

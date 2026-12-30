@@ -1,0 +1,659 @@
+/*
+ * Dark hairline primitives (V3 §7.1). Flat surfaces, one pixel lines, no elevation and no motion.
+ * Dividers are decorative; everything a person can operate is bounded by --wg-border-control.
+ */
+.wg-root {
+  --wg-row: var(--wg-row-comfortable);
+  --wg-cell-x: 12px;
+  background: var(--wg-canvas);
+  color: var(--wg-text-primary);
+  font-family: var(--wg-font-ui);
+  min-width: 0;
+}
+.wg-root[data-density='compact'] {
+  --wg-row: var(--wg-row-compact);
+  --wg-cell-x: 10px;
+}
+.wg-root *,
+.wg-root *::before,
+.wg-root *::after,
+.wg-root ::backdrop {
+  box-shadow: none;
+}
+
+.wg-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.wg-mono {
+  font-family: var(--wg-font-mono);
+  color: var(--wg-text-mono);
+  font-size: 12px;
+}
+.wg-num {
+  font-variant-numeric: tabular-nums;
+}
+.wg-muted {
+  color: var(--wg-text-muted);
+}
+.wg-secondary {
+  color: var(--wg-text-secondary);
+}
+.wg-break {
+  overflow-wrap: anywhere;
+}
+
+/* --- Status: a 6px dot and muted text, never a filled pill. */
+.wg-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--wg-text-secondary);
+}
+.wg-status::before {
+  content: '';
+  flex: none;
+  width: var(--wg-status-dot);
+  height: var(--wg-status-dot);
+  border-radius: 50%;
+  background: var(--wg-dot);
+  forced-color-adjust: none;
+  transform: translateY(-1px);
+}
+.wg-status[data-tone='measured'] { --wg-dot: var(--wg-status-measured); }
+.wg-status[data-tone='estimated'] { --wg-dot: var(--wg-status-estimated); }
+.wg-status[data-tone='stale'] { --wg-dot: var(--wg-status-stale); }
+.wg-status[data-tone='steepest-drop'] { --wg-dot: var(--wg-status-steepest-drop); }
+.wg-status[data-tone='unavailable'] { --wg-dot: var(--wg-status-unavailable); }
+.wg-status[data-tone='model-sensitive'] { --wg-dot: var(--wg-status-model-sensitive); }
+.wg-status[data-tone='error'] { --wg-dot: var(--wg-status-error); }
+
+/* --- Controls */
+.wg-button,
+.wg-input,
+.wg-select {
+  box-sizing: border-box;
+  min-height: 28px;
+  min-width: var(--wg-target-min);
+  border: var(--wg-border-width) solid var(--wg-border-control);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--wg-text-primary);
+  font: inherit;
+  line-height: 18px;
+}
+.wg-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  text-decoration: none;
+  text-align: center;
+}
+.wg-button:hover {
+  background: var(--wg-surface-active);
+}
+.wg-button[data-variant='primary'] {
+  background: var(--wg-cta);
+  border-color: var(--wg-cta);
+  color: var(--wg-cta-ink);
+  font-weight: 500;
+}
+/* The ring sits inside the light surface: the same dark ring outside would vanish on the canvas. */
+.wg-button[data-variant='primary']:focus-visible {
+  outline-color: var(--wg-focus-on-light);
+  outline-offset: -4px;
+}
+.wg-button[data-variant='danger'] {
+  background: var(--wg-danger-subtle);
+}
+.wg-button[data-variant='plain'] {
+  border-color: transparent;
+  padding-inline: 4px;
+  color: var(--wg-text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wg-button:disabled,
+.wg-button[aria-disabled='true'] {
+  background: transparent;
+  border-color: var(--wg-text-disabled);
+  color: var(--wg-text-disabled);
+  cursor: not-allowed;
+}
+.wg-input,
+.wg-select {
+  padding: 4px 8px;
+  width: 100%;
+}
+textarea.wg-input {
+  min-height: 64px;
+  resize: vertical;
+}
+.wg-input[data-mono] {
+  font-family: var(--wg-font-mono);
+  font-size: 12px;
+}
+.wg-input::placeholder {
+  color: var(--wg-text-placeholder);
+  opacity: 1;
+}
+.wg-select {
+  background: var(--wg-surface);
+}
+.wg-input:disabled,
+.wg-select:disabled {
+  color: var(--wg-text-disabled);
+  border-color: var(--wg-text-disabled);
+}
+.wg-input[aria-invalid='true'] {
+  border-color: var(--wg-status-error);
+}
+.wg-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.wg-field > label,
+.wg-legend {
+  color: var(--wg-text-secondary);
+  font-size: 12px;
+}
+.wg-hint {
+  color: var(--wg-text-muted);
+  font-size: 12px;
+}
+.wg-error {
+  color: var(--wg-status-error);
+  font-size: 12px;
+}
+.wg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--wg-target-min);
+  cursor: pointer;
+}
+.wg-check input {
+  appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: var(--wg-border-width) solid var(--wg-border-control);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+.wg-check input::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: transparent;
+  forced-color-adjust: none;
+}
+.wg-check input[type='radio'],
+.wg-check input[type='radio']::before {
+  border-radius: 50%;
+}
+.wg-check input:checked::before {
+  background: var(--wg-text-primary);
+}
+.wg-check input:indeterminate::before {
+  height: 2px;
+  background: var(--wg-text-primary);
+}
+.wg-check input:disabled {
+  border-color: var(--wg-text-disabled);
+  cursor: not-allowed;
+}
+.wg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wg-form {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  align-items: start;
+}
+.wg-form > .wg-wide {
+  grid-column: 1 / -1;
+}
+
+/* --- Tabs: plain links, the current one underlined. */
+.wg-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: var(--wg-border-width) solid var(--wg-border-divider);
+}
+.wg-tabs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  min-width: var(--wg-target-min);
+  color: var(--wg-text-secondary);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.wg-tabs a:hover {
+  color: var(--wg-text-primary);
+}
+.wg-tabs a[aria-current] {
+  color: var(--wg-text-primary);
+  border-bottom-color: var(--wg-text-primary);
+}
+
+/* --- Tables scroll inside their own region, so the page never does (SC 1.4.10). */
+.wg-table-region {
+  position: relative;
+  overflow: auto;
+  max-width: 100%;
+  border-block: var(--wg-border-width) solid var(--wg-border-divider);
+  scroll-padding-block: var(--wg-sticky-top, var(--wg-row)) var(--wg-sticky-bottom, 0px);
+}
+.wg-table-region[data-tall] {
+  max-height: max(320px, calc(100dvh - 280px));
+}
+.wg-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.wg-table th,
+.wg-table td {
+  box-sizing: border-box;
+  height: var(--wg-row);
+  padding: 0 var(--wg-cell-x);
+  border-bottom: var(--wg-border-width) solid var(--wg-border-divider);
+  font-weight: 400;
+  vertical-align: middle;
+}
+.wg-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--wg-surface-sticky);
+  color: var(--wg-text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.wg-table tfoot :is(th, td) {
+  background: var(--wg-surface-sticky);
+}
+.wg-table tbody tr:hover > * {
+  background: var(--wg-surface-active);
+}
+.wg-table tr[aria-selected='true'] > *,
+.wg-table tr[data-open] > * {
+  background: var(--wg-surface-active);
+}
+.wg-table [data-numeric] {
+  text-align: right;
+  white-space: nowrap;
+}
+.wg-table :is(a, button, input, select) {
+  scroll-margin-top: calc(var(--wg-row) + 4px);
+  scroll-margin-bottom: calc(var(--wg-sticky-bottom, 0px) + 4px);
+}
+.wg-table .wg-button {
+  min-height: var(--wg-target-min);
+  padding-block: 1px;
+}
+
+/* --- Sections, facts, banners */
+.wg-section {
+  display: grid;
+  gap: 12px;
+  padding-block: 20px;
+  border-top: var(--wg-border-width) solid var(--wg-border-divider);
+  min-width: 0;
+}
+/* A wide table scrolls in its own region instead of stretching the page (SC 1.4.10). */
+.wg-section > * {
+  min-width: 0;
+}
+.wg-section > .wg-field {
+  width: min(320px, 100%);
+}
+.wg-section:first-child {
+  border-top: 0;
+}
+.wg-section > h2,
+.wg-section > header h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.wg-section h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wg-text-secondary);
+}
+.wg-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+.wg-facts > div {
+  min-width: 0;
+}
+.wg-facts dt {
+  color: var(--wg-text-secondary);
+  font-size: 12px;
+}
+.wg-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.wg-facts[data-large] dd {
+  font-size: 18px;
+}
+.wg-banner {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--wg-surface);
+  border-left: 2px solid var(--wg-dot, var(--wg-status-unavailable));
+}
+.wg-banner[data-tone='error'] {
+  --wg-dot: var(--wg-status-error);
+  background: var(--wg-danger-subtle);
+}
+.wg-banner[data-tone='stale'] { --wg-dot: var(--wg-status-stale); }
+.wg-banner[data-tone='estimated'] { --wg-dot: var(--wg-status-estimated); }
+.wg-banner[data-tone='measured'] { --wg-dot: var(--wg-status-measured); }
+.wg-banner p {
+  margin: 0;
+}
+.wg-empty {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--wg-text-secondary);
+}
+
+/* --- Funnel */
+.wg-funnel {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wg-funnel li {
+  display: grid;
+  /* Fixed on the right, so that all bars share one scale. */
+  grid-template-columns: minmax(80px, 1fr) minmax(40px, 2fr) 116px;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: var(--wg-row);
+  padding: 4px 8px;
+  border: var(--wg-border-width) solid transparent;
+  border-bottom-color: var(--wg-border-gridline);
+}
+.wg-funnel li[data-steepest] {
+  background: var(--wg-steepest-drop-tint);
+  border-color: var(--wg-border-steepest-drop);
+}
+.wg-bar {
+  display: block;
+  height: 6px;
+  background: var(--wg-border-gridline);
+  forced-color-adjust: none;
+}
+.wg-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--wg-text-secondary);
+}
+.wg-funnel-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Reconciliation strip */
+.wg-strip {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--wg-surface-sticky);
+  border-block: var(--wg-border-width) solid var(--wg-border-divider);
+}
+.wg-strip ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wg-strip li {
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+}
+.wg-strip-label {
+  color: var(--wg-text-secondary);
+  font-size: 12px;
+}
+.wg-strip-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Section progress: solid = done, dashed with a dot = skipped, hollow = incomplete. */
+.wg-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.wg-squares {
+  display: inline-flex;
+  gap: 3px;
+}
+.wg-square {
+  box-sizing: border-box;
+  display: grid;
+  place-content: center;
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--wg-text-secondary);
+  forced-color-adjust: none;
+}
+.wg-square[data-state='done'] {
+  background: var(--wg-text-secondary);
+}
+.wg-square[data-state='skipped'] {
+  border-style: dashed;
+}
+.wg-square[data-state='skipped']::before {
+  content: '';
+  width: 2px;
+  height: 2px;
+  background: var(--wg-text-secondary);
+}
+
+/* --- QR island: the one light surface. A code stays scannable in forced colors too. */
+.wg-qr {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: var(--wg-qr-island);
+  color: var(--wg-cta-ink);
+  forced-color-adjust: none;
+}
+.wg-qr img {
+  display: block;
+  width: 176px;
+  height: 176px;
+  image-rendering: pixelated;
+}
+.wg-qr .wg-button {
+  width: 100%;
+  color: var(--wg-cta-ink);
+}
+.wg-qr .wg-button:hover {
+  background: var(--wg-cta);
+}
+.wg-qr :focus-visible {
+  outline-color: var(--wg-focus-on-light);
+}
+.wg-qr-downloads {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* --- Drawer and modal */
+.wg-split {
+  display: grid;
+  gap: 24px;
+  align-items: start;
+  min-width: 0;
+}
+.wg-split > * {
+  min-width: 0;
+}
+.wg-drawer {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--wg-surface);
+  color: var(--wg-text-primary);
+}
+.wg-drawer:modal {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(440px, 100vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  overflow: auto;
+}
+.wg-drawer::backdrop,
+.wg-modal::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.wg-drawer-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--wg-surface);
+  border-bottom: var(--wg-border-width) solid var(--wg-border-divider);
+}
+.wg-drawer-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.wg-drawer-body {
+  padding: 0 16px 24px;
+}
+.wg-drawer-body :is(a, button, input, select, textarea) {
+  scroll-margin-block: 64px 8px;
+}
+@media (min-width: 1200px) {
+  .wg-split[data-open] {
+    grid-template-columns: minmax(0, 1fr) 400px;
+  }
+  .wg-drawer[open]:not(:modal) {
+    position: sticky;
+    top: 0;
+    width: 400px;
+    max-height: 100dvh;
+    overflow: auto;
+    border-left: var(--wg-border-width) solid var(--wg-border-divider);
+  }
+}
+.wg-modal {
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: var(--wg-border-width) solid var(--wg-border-control);
+  background: var(--wg-surface);
+  color: var(--wg-text-primary);
+}
+
+/* --- Tooltip: in the top layer, so no scrolling table clips it. */
+.wg-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--wg-target-min);
+  min-height: var(--wg-target-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+  text-decoration: underline dotted var(--wg-border-control);
+  text-underline-offset: 3px;
+}
+.wg-tooltip {
+  position: fixed;
+  inset: auto;
+  max-width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 8px 10px;
+  border: var(--wg-border-width) solid var(--wg-border-control);
+  background: var(--wg-surface);
+  color: var(--wg-text-primary);
+  font-size: 12px;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-root *,
+  .wg-root *::before,
+  .wg-root *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

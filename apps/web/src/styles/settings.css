@@ -1,0 +1,55 @@
+/* Settings only: dialog spacing, groups of checkboxes, and tables whose cells hold sentences. */
+.settings-dialog {
+  padding-top: 16px;
+}
+div.settings-dialog,
+.settings-messages,
+.settings-stack {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.settings-messages:empty {
+  display: none;
+}
+.settings-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 6px 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.settings-group > legend {
+  margin-bottom: 6px;
+}
+.settings-group > .wg-wide {
+  grid-column: 1 / -1;
+}
+.settings-entry {
+  padding-block: 8px 12px;
+  border-bottom: 1px solid var(--wg-border-divider);
+}
+.settings-notice:empty {
+  position: absolute;
+}
+.settings-prose .wg-table :is(td, tbody th) {
+  min-width: 160px;
+  padding-block: 8px;
+  vertical-align: top;
+}
+.settings-cell {
+  display: grid;
+}
+.settings-table-actions {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
+}
+.settings-dialog h3 {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wg-text-secondary);
+}
