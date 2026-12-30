@@ -3,7 +3,9 @@ import { type Database, type TenantTx, withTenantTx } from '@waggle/db';
 import { type Selectable, sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
-import { authenticate, authorizeProgram, authorizeRow, parseId, READ_ROLES, WRITE_ROLES } from '../programs/_shared/access';
+import {
+  type Actor, ADMIN_ROLES, authenticate, authorizeProgram, authorizeRow, parseId, READ_ROLES, requireStepUp, WRITE_ROLES, writeAudit,
+} from '../programs/_shared/access';
 import { programSupports } from '../programs/_shared/capabilities';
 import { rejectIfInUse } from '../programs/_shared/db-errors';
 import { IdSchema, KeySchema, LabelSchema, PositionSchema, ProgramQuerySchema } from '../programs/_shared/fields';
@@ -111,6 +113,13 @@ export function createStageHandlers(injected?: RouteDeps) {
         const patch = await readBody(request, PatchStageSchema);
         assertNotEmpty(patch);
         const { sections, entry_semantics, ...columns } = patch;
+        // Showing a decision-blind stage reveals its counts to every reader, so it takes what switching the
+        // program's own setting takes. Checked here, because the guard needs a connection of its own.
+        const mayReveal = columns.is_decision_blind === false && (await isDecisionBlind(deps, actor, id));
+        if (mayReveal) {
+          await deps.authGuard.requireRole({ userId: actor.userId, orgId: actor.orgId, programId }, ADMIN_ROLES);
+          requireStepUp(deps, actor);
+        }
 
         const dto = await withTenantTx(deps.db, actor.orgId, async (trx) => {
           const before = await trx
@@ -120,6 +129,10 @@ export function createStageHandlers(injected?: RouteDeps) {
             .where('id', '=', id)
             .forUpdate()
             .executeTakeFirstOrThrow(notFound);
+          const reveals = before.is_decision_blind && columns.is_decision_blind === false;
+          if (reveals && !mayReveal) {
+            throw conflict('stage_blindness_changed', 'This stage has just been made decision-blind. Reload the page and try again.');
+          }
           const isRepeatable = columns.is_repeatable ?? before.is_repeatable;
           assertEntrySemantics(isRepeatable, entry_semantics);
           if (isRepeatable && !before.is_repeatable) await assertRepeatsSupported(trx, actor.orgId, programId);
@@ -148,6 +161,12 @@ export function createStageHandlers(injected?: RouteDeps) {
             .executeTakeFirstOrThrow(notFound);
           if (sections) await replaceSections(trx, stage, sections);
           else if (!stage.supports_section_progress) await replaceSections(trx, stage, []);
+          if (reveals) {
+            await writeAudit(trx, actor, {
+              action: 'privacy_mode.changed', target_type: 'program_stage', target_id: stage.id,
+              metadata: { from_is_decision_blind: true, to_is_decision_blind: false },
+            });
+          }
           return loadDto(trx, stage);
         });
         return json(dto);
@@ -167,6 +186,13 @@ export function createStageHandlers(injected?: RouteDeps) {
       }),
     },
   };
+}
+
+async function isDecisionBlind({ db }: RouteDeps, { orgId }: Actor, id: string): Promise<boolean> {
+  const stage = await withTenantTx(db, orgId, (trx) =>
+    trx.selectFrom('program_stage').select('is_decision_blind').where('org_id', '=', orgId).where('id', '=', id).executeTakeFirst(),
+  );
+  return stage?.is_decision_blind ?? false;
 }
 
 const semanticsOf = (isRepeatable: boolean) => (isRepeatable ? 'repeatable' : 'first_entry_only');

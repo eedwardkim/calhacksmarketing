@@ -49,7 +49,7 @@ export async function loadProgramContext(trx: TenantTx, orgId: string, programId
     .select(sql<string | null>`capability_manifest_json ->> 'data_provenance_class'`.as('provenance'))
     .distinct()
     .where('org_id', '=', orgId)
-    .where('program_id', '=', programId)
+    .where((eb) => eb.or([eb('program_id', '=', programId), eb('program_id', 'is', null)])) // one without a program serves them all
     .where('status', '=', 'active')
     .execute();
   const measured = INGEST_PROVENANCES.filter((provenance) => connections.some((connection) => connection.provenance === provenance));

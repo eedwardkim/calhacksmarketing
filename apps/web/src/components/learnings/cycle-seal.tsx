@@ -1,5 +1,6 @@
 import type { IngestProvenance } from '@waggle/contracts/enums';
-import { Banner, Button, Empty, Facts, formatCount, formatTimestamp, Section, Table } from '@waggle/ui';
+import { Banner, Empty, Facts, formatCount, formatTimestamp, Section, Table } from '@waggle/ui';
+import { SealExport } from './seal-export';
 
 export interface SealedMetric {
   metric_key: string;
@@ -24,9 +25,22 @@ export interface CycleSealData {
   rollups: SealedRollup[];
 }
 
-const EXPORT_NOTE_ID = 'seal-export-note';
+export interface CycleSealProps {
+  orgId: string;
+  programId: string;
+  data: CycleSealData;
+  programSealedAt: string | null;
+  timezone: string;
+}
 
-export function CycleSeal({ data: { sealed, rollups }, programSealedAt, timezone }: { data: CycleSealData; programSealedAt: string | null; timezone: string }) {
+/** The export refuses the same cases, because a file must not leave out a seal without saying so. */
+function whyNoExport({ sealed, rollups }: CycleSealData): string | null {
+  if (!sealed) return 'Not available until this cycle is sealed.';
+  return rollups.length === 0 || rollups.some(({ metrics }) => metrics === null) ? 'Not available, because the sealed rows cannot be shown.' : null;
+}
+
+export function CycleSeal({ orgId, programId, data, programSealedAt, timezone }: CycleSealProps) {
+  const { sealed, rollups } = data;
   return (
     <Section title="Cycle Seal">
       {sealed ? null : <Empty>This cycle has not been sealed yet.</Empty>}
@@ -39,12 +53,7 @@ export function CycleSeal({ data: { sealed, rollups }, programSealedAt, timezone
       {sealed && rollups.length === 0 ? <Banner><p>The sealed rows come from a source that must not be shown here.</p></Banner> : null}
       {rollups.map((rollup) => <Rollup key={rollup.id} rollup={rollup} timezone={timezone} />)}
 
-      <div className="wg-actions">
-        <Button aria-disabled="true" aria-describedby={EXPORT_NOTE_ID}>Export sealed CSV</Button>
-        <span id={EXPORT_NOTE_ID} className="wg-secondary">
-          {sealed ? 'Sealed CSV export requires an authorized export route (pending route handoff).' : 'Not available until this cycle is sealed.'}
-        </span>
-      </div>
+      <SealExport orgId={orgId} programId={programId} unavailable={whyNoExport(data)} />
     </Section>
   );
 }

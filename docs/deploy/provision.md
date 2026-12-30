@@ -53,7 +53,7 @@ The template sets the ledger location itself, and the worker reaches the ledger 
 | `WEB_HOSTNAME`, `WEB_CERTIFICATE_ID` | after step 7 |
 | `LEDGER_POLICY_LOCKED`, `PG_SERVER_NAME` | see [erasure-ledger-restore.md](erasure-ledger-restore.md) |
 
-Never define `B0_SKELETON_ORG_IDS` outside the test suite. Never give `web` a `*_DB_PASSWORD`, `MIGRATOR_DATABASE_URL`, `WORKER_DATABASE_URL` or `TEST_DATABASE_URL`. The template rejects unknown variables, and `web` refuses to serve when it finds a worker-only secret.
+Never give `web` a `*_DB_PASSWORD`, `MIGRATOR_DATABASE_URL`, `WORKER_DATABASE_URL` or `TEST_DATABASE_URL`. The template rejects unknown variables, and `web` refuses to serve when it finds a worker-only secret.
 
 Load the file in the shell that runs the next steps:
 
@@ -156,7 +156,7 @@ ContainerAppConsoleLogs_CL | where Log_s matches regex @"[^\s@]+@[^\s@]+\.[a-z]{
 
 1. Add the new key to `VAULT_WRAP_PRIVATE_KEYS_JSON` under an unused id and deploy. The worker can now read both.
 2. Set `VAULT_WRAP_PUBLIC_KEY_B64` and `VAULT_WRAP_PUBLIC_KID` to the new key and set `active_kid`. Deploy `web` and `worker` together.
-3. Let `vault.rewrap` (lane L6) move the old rows.
+3. Let `vault.rewrap` move the old rows.
 4. When no `connection_secret` row has the old `wrap_key_version`, end the old key with `decrypt_until`.
 
 ## Off-season

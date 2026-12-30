@@ -166,6 +166,12 @@ describe('the same preconditions as for a new link', () => {
     ['a source', 'hive', { utm_source: '  ' }, 400, 'invalid_request'],
     ['a medium', 'hive', { utm_medium: undefined }, 400, 'invalid_request'],
     ['a medium of at most 128 characters', 'hive', { utm_medium: 'm'.repeat(129) }, 400, 'invalid_request'],
+    // Ingest refuses these on a touch, so the rule would never match, and it would outlive an erasure.
+    ['a source that is not an address', 'hive', { utm_source: 'person@example.invalid' }, 400, 'invalid_request'],
+    ['a source that is not an encoded address', 'hive', { utm_source: 'person%40example.invalid' }, 400, 'invalid_request'],
+    ['a medium that is not an address', 'hive', { utm_medium: 'person@example.invalid' }, 400, 'invalid_request'],
+    ['a medium that is not an encoded address', 'hive', { utm_medium: 'PERSON%40example.invalid' }, 400, 'invalid_request'],
+    ['a source without control characters', 'hive', { utm_source: 'forum\n' }, 400, 'invalid_request'],
   ] as const)('%s', async (_, tenant, overrides, status, code) => {
     await expectRefused(tenant, { ...freshUtm(), ...overrides }, status, code);
   });

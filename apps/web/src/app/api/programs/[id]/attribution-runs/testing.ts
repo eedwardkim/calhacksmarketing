@@ -1,9 +1,9 @@
 import { createAttributionEnginePort } from '@waggle/attribution';
 import type { AttributionCreditRow } from '@waggle/contracts/domain';
 import type { AttributionView } from '@waggle/contracts/enums';
-import type { AttributionEnginePort } from '@waggle/contracts/ports';
+import type { AttributionEnginePort, RateLimitPort } from '@waggle/contracts/ports';
 import { v7 as uuidv7 } from 'uuid';
-import { call, type CallOptions, type Harness, idOf, type TenantName, TENANTS } from '../../_shared/testing';
+import { call, type CallOptions, type Harness, idOf, NO_LIMIT, type TenantName, TENANTS } from '../../_shared/testing';
 import { createLinkHandlers } from '../../../links/handlers';
 import { linkBody } from '../../../links/testing';
 import { createAttributionRunHandlers } from './handlers';
@@ -81,8 +81,10 @@ export function defaultLink(tenant: TenantName) {
   return { placement, bucket: row?.source_bucket_id as string };
 }
 
-export function run(harness: Harness, tenant: TenantName, options: CallOptions = {}, engine: AttributionEnginePort = createAttributionEnginePort()) {
-  const { POST } = createAttributionRunHandlers({ ...harness.deps, attribution: engine });
+export function run(
+  harness: Harness, tenant: TenantName, options: CallOptions = {}, engine: AttributionEnginePort = createAttributionEnginePort(), rateLimit: RateLimitPort = NO_LIMIT,
+) {
+  const { POST } = createAttributionRunHandlers({ ...harness.deps, attribution: engine, rateLimit });
   return call(POST, { caller: { tenant, role: 'marketer' }, id: idOf(tenant, 'program'), body: {}, ...options });
 }
 

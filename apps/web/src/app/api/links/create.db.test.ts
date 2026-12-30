@@ -1,3 +1,4 @@
+import { DISABLED_MANIFEST } from '@waggle/connector-sdk';
 import { PROGRAM_STATES } from '@waggle/contracts/enums';
 import { isValidRef7 } from '@waggle/contracts/ref-codec';
 import { v7 as uuidv7 } from 'uuid';
@@ -25,9 +26,10 @@ async function expectRefused(tenant: TenantName, overrides: Record<string, unkno
   expect(await snapshot(harness, tenant)).toEqual(before);
 }
 
-const capabilities = (edge: boolean, arrival: boolean) => ({ supports_edge_wrap: edge, supports_arrival_logging: arrival });
+const capabilities = (edge: boolean, arrival: boolean) =>
+  ({ ...DISABLED_MANIFEST, data_provenance_class: 'origin_measured', supports_edge_wrap: edge, supports_arrival_logging: arrival });
 interface Connection {
-  manifest: Record<string, boolean>;
+  manifest: Record<string, unknown>;
   status?: string;
   orgWide?: boolean;
 }
@@ -102,6 +104,10 @@ describe('connections and capabilities', () => {
   const FULL = capabilities(true, true);
   const NO_EDGE = 'edge_wrap_unsupported';
   const NO_ARRIVALS = 'arrival_logging_unsupported';
+  // Each of them would pass a look at the two flags alone, as the database triggers take it.
+  const { supports_opt_out: _omitted, ...INCOMPLETE } = FULL;
+  const DAMAGED = { ...FULL, audience_age_policy: 'nobody_knows' };
+  const FLAGS_ONLY = { supports_edge_wrap: true, supports_arrival_logging: true };
   it.each<[string, Connection[], Record<'wrapped' | 'direct' | 'both', string | null>]>([
     ['no connection of its own', [], { wrapped: NO_EDGE, direct: NO_ARRIVALS, both: NO_EDGE }],
     ['only an organization-wide connection', [{ manifest: FULL, orgWide: true }], { wrapped: NO_EDGE, direct: NO_ARRIVALS, both: NO_EDGE }],
@@ -111,6 +117,10 @@ describe('connections and capabilities', () => {
     ['an empty manifest', [{ manifest: {} }], { wrapped: NO_EDGE, direct: NO_ARRIVALS, both: NO_EDGE }],
     ['edge wrap only', [{ manifest: capabilities(true, false) }], { wrapped: null, direct: NO_ARRIVALS, both: NO_ARRIVALS }],
     ['arrival logging only', [{ manifest: capabilities(false, true) }], { wrapped: NO_EDGE, direct: null, both: NO_EDGE }],
+    ...Object.entries({ INCOMPLETE, DAMAGED, FLAGS_ONLY }).map(([name, manifest]): [string, Connection[], Record<'wrapped' | 'direct' | 'both', string>] =>
+      [`a manifest that cannot be read (${name})`, [{ manifest }], { wrapped: NO_EDGE, direct: NO_ARRIVALS, both: NO_EDGE }]),
+    ['a damaged manifest next to a good one', [{ manifest: DAMAGED }, { manifest: FULL }], { wrapped: null, direct: null, both: null }],
+    ['a good manifest next to a damaged one', [{ manifest: FULL }, { manifest: DAMAGED }], { wrapped: null, direct: null, both: null }],
     ['one connection for each', [{ manifest: capabilities(true, false) }, { manifest: capabilities(false, true) }], { wrapped: null, direct: null, both: null }],
   ])('a program with %s', async (_, connections, expected) => {
     const program = await addProgram(connections);
@@ -158,6 +168,14 @@ describe('the schedule', () => {
 
   it.each(['/admin', '//evil.example.invalid/apply', '/apply/%2e%2e/admin'])('refuses the path %s', async (path) => {
     await expectRefused('hive', { schedule_json: { closed: target('hive', path) } }, 422, 'path_not_allowed');
+  });
+
+  it('refuses the arrival route of a destination, even under an allowed prefix', async () => {
+    const id = await addDestination(harness, 'hive', { prefixes: ['/other', '/r'], arrival: 'https://second.example.invalid/r/{ref}' });
+    await expectRefused('hive', { schedule_json: { closed: { destination_id: id, path_override: '/r/7K3QXMT' } } }, 422, 'path_not_allowed');
+    expect((await post('hive', { schedule_json: { closed: { destination_id: id, path_override: '/other' } } })).status).toBe(201);
+    const landing = await addDestination(harness, 'hive', { prefixes: ['/r'], arrival: 'https://second.example.invalid/r/{ref}' });
+    await expectRefused('hive', { schedule_json: { closed: { destination_id: landing } } }, 422, 'path_not_allowed');
   });
 
   it('refuses a retired destination, as the default and as a target', async () => {

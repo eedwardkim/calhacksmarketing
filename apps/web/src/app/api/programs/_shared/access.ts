@@ -1,3 +1,4 @@
+import { STEP_UP_MUTATION_MAX_AGE_S } from '@waggle/contracts/constants';
 import type { AuditAction, Role } from '@waggle/contracts/enums';
 import { AuthGuardError } from '@waggle/contracts/errors';
 import { UuidSchema } from '@waggle/contracts/primitives';
@@ -77,6 +78,11 @@ export function authorizeRow(deps: RouteDeps, actor: Actor, roles: Role[], table
     `.execute(trx);
     return rows[0]?.program_id;
   });
+}
+
+/** For requests that need a recent sign-in (V3 §5.2). */
+export function requireStepUp(deps: RouteDeps, actor: Actor, maxAgeSec: number = STEP_UP_MUTATION_MAX_AGE_S): void {
+  deps.authGuard.assertStepUp(actor.authTimeUnix, maxAgeSec, Math.floor(Date.now() / 1000));
 }
 
 /** A path segment that is not a UUID cannot name anything. */

@@ -1,11 +1,12 @@
 import { createAttributionEnginePort } from '@waggle/attribution';
+import { DISABLED_MANIFEST } from '@waggle/connector-sdk';
 import { type LinkInspectorDto, LinkInspectorDtoSchema, type LinksTableDto, LinksTableDtoSchema, type OverviewDto, OverviewDtoSchema } from '@waggle/contracts/dtos';
 import { v7 as uuidv7 } from 'uuid';
 import { expect } from 'vitest';
 import { createLinkHandlers } from '../links/handlers';
 import { linkBody } from '../links/testing';
 import { createAttributionRunHandlers } from '../programs/[id]/attribution-runs/handlers';
-import { call, type Harness, type TenantName, TENANTS } from '../programs/_shared/testing';
+import { call, type Harness, NO_LIMIT, type TenantName, TENANTS } from '../programs/_shared/testing';
 import { createViewHandlers } from './handlers';
 
 // Test support for the view routes. No route imports it.
@@ -70,7 +71,7 @@ export async function createProgram(harness: Harness, { tenant = 'hive', timezon
   const connectionId = uuidv7();
   await insert('connection', {
     id: connectionId, program_id: id, connector_type: 'webhook-generic', display_name: 'Synthetic origin', status: 'active',
-    capability_manifest_json: { supports_edge_wrap: true, supports_arrival_logging: true, data_provenance_class: 'first_party' },
+    capability_manifest_json: { ...DISABLED_MANIFEST, supports_edge_wrap: true, supports_arrival_logging: true, data_provenance_class: 'first_party' },
   });
 
   const views = createViewHandlers(harness.deps);
@@ -83,6 +84,16 @@ export async function createProgram(harness: Harness, { tenant = 'hive', timezon
 
   return {
     id, orgId, tenant, caller, stage, bucket, connectionId, insert,
+
+    /** A connection of the whole organization. It counts for every program, so the caller has to remove it again. */
+    async orgWideConnection(provenance: string, row: Record<string, unknown> = {}): Promise<{ id: string; remove: () => Promise<unknown> }> {
+      const orgWideId = uuidv7();
+      await insert('connection', {
+        id: orgWideId, program_id: null, connector_type: 'webhook-generic', display_name: 'Synthetic organization feed', status: 'active',
+        capability_manifest_json: { ...DISABLED_MANIFEST, data_provenance_class: provenance }, ...row,
+      });
+      return { id: orgWideId, remove: () => harness.sql(orgId, 'delete from connection where id = $1', [orgWideId]) };
+    },
 
     /** Creates a link through its own route, with its binding and first version. */
     async link(key: BucketKey, overrides: Record<string, unknown> = {}): Promise<{ id: string; ref_code: string }> {
@@ -142,7 +153,7 @@ export async function createProgram(harness: Harness, { tenant = 'hive', timezon
     },
 
     async attribute(windowDays?: number): Promise<string> {
-      const { POST } = createAttributionRunHandlers({ ...harness.deps, attribution: createAttributionEnginePort() });
+      const { POST } = createAttributionRunHandlers({ ...harness.deps, attribution: createAttributionEnginePort(), rateLimit: NO_LIMIT });
       const { status, body } = await call(POST, { caller, id, body: windowDays === undefined ? {} : { window_days: windowDays } });
       expect(status).toBe(201);
       return body.attribution_run_id;

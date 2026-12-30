@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { webhookGenericConnector } from '@waggle/connector-sdk';
+import { DISABLED_MANIFEST, webhookGenericConnector } from '@waggle/connector-sdk';
 import { PROGRAM_STATES, ROLES } from '@waggle/contracts/enums';
 import {
   EdgeBindingKvValueSchema, EdgeHostKvValueSchema, kvBindingKey, kvHostKey, kvProgramStateKey, ProgramStateKvValueSchema, shouldWriteKv,
@@ -126,9 +126,9 @@ async function withoutTrigger<T>(tenant: TenantName, table: string, trigger: str
   }
 }
 
-const EDGE_ONLY = { supports_edge_wrap: true, supports_arrival_logging: false };
-const ARRIVALS_ONLY = { supports_edge_wrap: false, supports_arrival_logging: true };
-const BOTH = { supports_edge_wrap: true, supports_arrival_logging: true };
+const EDGE_ONLY = { ...DISABLED_MANIFEST, supports_edge_wrap: true };
+const ARRIVALS_ONLY = { ...DISABLED_MANIFEST, supports_arrival_logging: true };
+const BOTH = { ...DISABLED_MANIFEST, supports_edge_wrap: true, supports_arrival_logging: true };
 
 /** Gives the tenant's only connection another manifest while `work` runs. */
 async function withManifest<T>(tenant: TenantName, manifest: object, work: () => Promise<T>): Promise<T> {
@@ -390,7 +390,10 @@ describe('the request', () => {
 describe.each(EACH_TENANT)('$tenant: the published form', ({ tenant }) => {
   it.each<[string, object, Record<'wrapped' | 'direct' | 'both', string | null>]>([
     ['both capabilities', BOTH, { wrapped: null, direct: null, both: null }],
-    ['neither', {}, { wrapped: 'edge_wrap_unsupported', direct: 'arrival_logging_unsupported', both: 'edge_wrap_unsupported' }],
+    ['neither', DISABLED_MANIFEST, { wrapped: 'edge_wrap_unsupported', direct: 'arrival_logging_unsupported', both: 'edge_wrap_unsupported' }],
+    ['a manifest that is not complete', { supports_edge_wrap: true, supports_arrival_logging: true }, {
+      wrapped: 'edge_wrap_unsupported', direct: 'arrival_logging_unsupported', both: 'edge_wrap_unsupported',
+    }],
     ['edge wrap only', EDGE_ONLY, { wrapped: null, direct: 'arrival_logging_unsupported', both: 'arrival_logging_unsupported' }],
     ['arrival logging only', ARRIVALS_ONLY, { wrapped: 'edge_wrap_unsupported', direct: null, both: 'edge_wrap_unsupported' }],
     ['the manifest of the generic webhook', webhookGenericConnector.manifest, {

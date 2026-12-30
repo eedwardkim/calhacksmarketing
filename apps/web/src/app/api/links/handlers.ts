@@ -1,4 +1,6 @@
 import { CLOCK_SKEW_MAX_S } from '@waggle/contracts/constants';
+import { UtmSchema } from '@waggle/contracts/ingest';
+import type { EdgePublisherPort } from '@waggle/contracts/ports';
 import { hasControlChar, Iso8601Schema } from '@waggle/contracts/primitives';
 import { type TenantTx, withTenantTx } from '@waggle/db';
 import { sql } from 'kysely';
@@ -9,16 +11,24 @@ import { ProgramQuerySchema } from '../programs/_shared/fields';
 import {
   assertNotEmpty, conflict, json, noContent, notFound, readBody, readQuery, route, type RouteDeps, unprocessable,
 } from '../programs/_shared/http';
+import { publish } from './[id]/publish/handlers';
 import { createPlacement, loadPlacements, newPlacementShape, PatchPlacementSchema, retirePlacement, updatePlacement } from './placements';
+
+export interface LinkDeps extends RouteDeps {
+  /** Without one, a retired link stays pending until somebody publishes it. */
+  edgePublisher?: EdgePublisherPort;
+}
 
 const CreateLinkSchema = z.strictObject({ ...newPlacementShape, is_universal_default: z.boolean().default(false) });
 
-/** Folded exactly like ingest folds a touch, otherwise the rule would never match one. */
+/** Folded and checked exactly like ingest does with a touch, otherwise the rule would never match one. */
 const UtmValueSchema = z
   .string()
   .max(512)
+  .refine((value) => !hasControlChar(value))
   .transform((value) => value.trim().toLowerCase())
-  .refine((value) => value.length >= 1 && value.length <= 128 && !hasControlChar(value));
+  // UtmSchema drops an empty value instead of refusing it.
+  .refine((value) => value.length >= 1 && value.length <= 128 && UtmSchema.safeParse({ source: value }).success);
 
 const PromoteUtmSchema = z.strictObject({
   ...newPlacementShape,
@@ -27,18 +37,21 @@ const PromoteUtmSchema = z.strictObject({
   effective_from: Iso8601Schema.optional(),
 });
 
-/** Creating or changing a link writes to the database only. `POST /api/links/[id]/publish` (L2) sends it to the edge. */
-export function createLinkHandlers(injected?: RouteDeps) {
+/**
+ * Creating or changing a link writes to the database only, and `POST /api/links/[id]/publish` sends it to the
+ * edge. Retiring does both, because a retired link has to stop within KILL_SWITCH_SLA_S (V3 §10).
+ */
+export function createLinkHandlers(injected?: LinkDeps) {
   return {
     collection: {
-      GET: route<RouteDeps, unknown>(injected, async (request, deps) => {
+      GET: route<LinkDeps, unknown>(injected, async (request, deps) => {
         const actor = await authenticate(request, deps);
         const query = readQuery(request, ProgramQuerySchema);
         const programId = await authorizeProgram(deps, actor, READ_ROLES, query.program_id);
         return json({ items: await withTenantTx(deps.db, actor.orgId, (trx) => loadPlacements(trx, actor.orgId, { programId })) });
       }),
 
-      POST: route<RouteDeps, unknown>(injected, async (request, deps) => {
+      POST: route<LinkDeps, unknown>(injected, async (request, deps) => {
         const actor = await authenticate(request, deps);
         const input = await readBody(request, CreateLinkSchema);
         await authorizeProgram(deps, actor, WRITE_ROLES, input.program_id);
@@ -71,8 +84,9 @@ export function createLinkHandlers(injected?: RouteDeps) {
       DELETE: route(injected, async (request, deps, params) => {
         const actor = await authenticate(request, deps);
         await authorizeRow(deps, actor, WRITE_ROLES, 'placement_ref', params.id);
-        await withTenantTx(deps.db, actor.orgId, (trx) => retirePlacement(trx, actor, parseId(params.id)));
-        return noContent();
+        const id = parseId(params.id);
+        const { hadActiveBindings } = await withTenantTx(deps.db, actor.orgId, (trx) => retirePlacement(trx, actor, id));
+        return noContent({ 'X-Edge-Sync-Status': hadActiveBindings ? await syncRetired(deps, actor.orgId, id) : 'not_applicable' });
       }),
     },
 
@@ -81,7 +95,7 @@ export function createLinkHandlers(injected?: RouteDeps) {
        * Gives a hand-built UTM link a placement from now on (V3 §2.2). Ingest applies the rule to touches
        * that arrive later. Earlier touches stay under Unregistered link, and nothing here rewrites them.
        */
-      POST: route<RouteDeps, unknown>(injected, async (request, deps) => {
+      POST: route<LinkDeps, unknown>(injected, async (request, deps) => {
         const actor = await authenticate(request, deps);
         const { utm_source, utm_medium, effective_from, ...input } = await readBody(request, PromoteUtmSchema);
         await authorizeProgram(deps, actor, WRITE_ROLES, input.program_id);
@@ -115,6 +129,19 @@ export function createLinkHandlers(injected?: RouteDeps) {
       }),
     },
   };
+}
+
+/** After the commit, so no connection is held meanwhile. The link is retired either way; a new publish makes up for a failure. */
+async function syncRetired({ edgePublisher, ...deps }: LinkDeps, orgId: string, id: string): Promise<'synced' | 'pending'> {
+  try {
+    if (!edgePublisher) throw new TypeError('no edge publisher');
+    await publish({ ...deps, edgePublisher }, orgId, id, null);
+    return 'synced';
+  } catch (error) {
+    // The class only: a message can name the URL.
+    console.error('[links] retire_edge_publish_failed', { errorClass: error instanceof Error ? error.name : typeof error });
+    return 'pending';
+  }
 }
 
 async function loadOne(trx: TenantTx, actor: Actor, id: string) {

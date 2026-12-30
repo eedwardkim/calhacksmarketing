@@ -27,7 +27,7 @@ export default async function LearningsPage({ params, searchParams }: { params: 
         case 'creative': return <CreativeTags data={await loadCreativeTags(trx, orgId, program.id, program.privacyMode)} />;
         case 'seal': {
           const data = await loadCycleSeal(trx, orgId, program.id, container.provenanceFirewall);
-          return <CycleSeal data={data} programSealedAt={program.sealedAt?.toISOString() ?? null} timezone={program.timezone} />;
+          return <CycleSeal orgId={orgId} programId={program.id} data={data} programSealedAt={program.sealedAt?.toISOString() ?? null} timezone={program.timezone} />;
         }
       }
     });

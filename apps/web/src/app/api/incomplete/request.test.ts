@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
-import { assertSameOrigin, IncompleteExportSchema, IncompleteQuerySchema, IncompleteReminderSchema, readWrapper } from './request';
+import { IncompleteExportSchema, IncompleteQuerySchema, IncompleteReminderSchema, readWrapper } from './request';
 
-const APP = 'https://app.example.invalid/ignored/path';
 const PROGRAM = '01940000-0000-7000-8002-000000000001';
 const REMINDER = {
   program_id: PROGRAM, idempotency_key: '01940000-0000-7000-8099-000000000001', dry_run: true, template_key: 'finish_form',
@@ -14,30 +13,6 @@ function request(headers: Record<string, string>, body: unknown = {}): Request {
 }
 const JSON_TYPE = { 'content-type': 'application/json' };
 const read = <T>(schema: z.ZodType<T>, body: unknown) => readWrapper(request(JSON_TYPE, body), schema);
-
-describe('assertSameOrigin', () => {
-  it.each([
-    {},
-    { 'sec-fetch-site': 'same-origin' },
-    { 'sec-fetch-site': 'none' },
-    { origin: 'https://app.example.invalid' },
-    { 'sec-fetch-site': 'same-origin', origin: 'https://app.example.invalid' },
-  ])('accepts %o', (headers) => expect(() => assertSameOrigin(request(headers as Record<string, string>), APP)).not.toThrow());
-
-  it.each([
-    { 'sec-fetch-site': 'cross-site' },
-    { 'sec-fetch-site': 'same-site' },
-    { origin: 'https://evil.example.invalid' },
-    { origin: 'null' },
-    { origin: 'http://app.example.invalid' },
-    { origin: 'https://app.example.invalid:8443' },
-    // One good header does not excuse the other.
-    { 'sec-fetch-site': 'same-origin', origin: 'https://evil.example.invalid' },
-    { 'sec-fetch-site': 'cross-site', origin: 'https://app.example.invalid' },
-  ])('refuses %o', (headers) => {
-    expect(() => assertSameOrigin(request(headers as Record<string, string>), APP)).toThrow(expect.objectContaining({ status: 403, code: 'cross_site_request' }));
-  });
-});
 
 describe('readWrapper', () => {
   it.each(['text/plain', 'application/x-www-form-urlencoded', ''])('refuses the content type %j', async (type) => {

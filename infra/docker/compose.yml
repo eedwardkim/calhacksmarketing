@@ -94,7 +94,7 @@ services:
       retries: 12
       start_period: 10s
 
-  # One pass over the job queue, then exit. A profile keeps it out of `up` until L6 adds apps/worker/src/main.ts.
+  # One pass over the job queue, then exit. A profile keeps it out of `up`, because it is a job and not a service.
   worker:
     profiles: [worker]
     build: *worker-image

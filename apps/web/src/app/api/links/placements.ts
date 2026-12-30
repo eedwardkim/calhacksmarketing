@@ -198,22 +198,26 @@ export async function updatePlacement(trx: TenantTx, actor: Actor, id: string, p
   await appendLinkVersion(trx, { ...after, version }, target.destinationUrl);
 }
 
-/** Retiring is final. The row, its code and its history stay, so the code can never come to mean something else. */
-export async function retirePlacement(trx: TenantTx, actor: Actor, id: string): Promise<void> {
+/**
+ * Retiring is final. The row, its code and its history stay, so the code can never come to mean something else.
+ * The edge still serves the bindings that were active: the caller has to publish them once this is committed.
+ */
+export async function retirePlacement(trx: TenantTx, actor: Actor, id: string): Promise<{ hadActiveBindings: boolean }> {
   const { orgId } = actor;
   const before = await lockPlacement(trx, orgId, id);
-  if (before.status === 'retired') return;
+  if (before.status === 'retired') return { hadActiveBindings: false };
   await trx
     .updateTable('placement_ref')
     .set({ status: 'retired', retired_at: sql<Date>`now()`, version: await nextVersion(trx, before) })
     .where('org_id', '=', orgId)
     .where('id', '=', id)
     .execute();
-  await retireBindings(trx, orgId, id);
+  const retired = await retireBindings(trx, orgId, id);
   await closeLinkVersion(trx, orgId, id);
   await writeAudit(trx, actor, {
     action: 'link.retired', target_type: 'placement_ref', target_id: id, metadata: { program_id: before.program_id, ref_code: before.ref_code },
   });
+  return { hadActiveBindings: retired > 0 };
 }
 
 function lockPlacement(trx: TenantTx, orgId: string, id: string): Promise<PlacementRow> {
@@ -247,14 +251,17 @@ async function bumpBindings(trx: TenantTx, orgId: string, placementId: string, c
   }
 }
 
-async function retireBindings(trx: TenantTx, orgId: string, placementId: string): Promise<void> {
-  await trx
+/** Returns how many bindings were active until now. */
+async function retireBindings(trx: TenantTx, orgId: string, placementId: string): Promise<number> {
+  const retired = await trx
     .updateTable('short_binding')
     .set((eb) => ({ status: 'retired' as const, version: eb('version', '+', 1) }))
     .where('org_id', '=', orgId)
     .where('placement_ref_id', '=', placementId)
     .where('status', '=', 'active')
+    .returning('id')
     .execute();
+  return retired.length;
 }
 
 /** The code is already in use elsewhere, so unlike in createPlacement a collision cannot be retried. */
@@ -398,7 +405,7 @@ async function assertUnusedTargetKnown(trx: TenantTx, orgId: string, input: Pick
 async function loadDestinations(trx: TenantTx, orgId: string, ids: string[]): Promise<Map<string, DestinationRow>> {
   const rows = await trx
     .selectFrom('destination')
-    .select(['id', 'base_url', 'allowed_path_prefixes', 'landing_url_pattern'])
+    .select(['id', 'base_url', 'allowed_path_prefixes', 'landing_url_pattern', 'arrival_url_pattern'])
     .where('org_id', '=', orgId)
     .where('status', '=', 'active')
     .where('id', 'in', [...new Set(ids)])

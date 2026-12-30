@@ -1,7 +1,7 @@
 import { PROGRAM_STATES } from '@waggle/contracts/enums';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../../../lib/errors';
-import { completeSchedule, type DestinationRow, isAllowedPath, resolveUrl, ScheduleInputSchema } from './schedule';
+import { completeSchedule, type DestinationRow, isAllowedPath, isArrivalPath, resolveUrl, ScheduleInputSchema } from './schedule';
 
 const OWN = '01940000-0000-7000-8000-0000000000a1';
 const OTHER = '01940000-0000-7000-8000-0000000000a2';
@@ -141,6 +141,54 @@ describe('allowed_path_prefixes', () => {
     const rows = new Map([[OWN, closed]]);
     expect(isAllowedPath(closed, '/apply')).toBe(false);
     expect(refusal(() => completeSchedule({ open: { destination_id: OWN, path_override: '/' } }, OWN, rows)).status).toBe(422);
+  });
+});
+
+// V3 §3.2: a wrapped link goes straight to the page, never through the route that records arrivals.
+describe('the arrival route of a destination', () => {
+  const NOT_ALLOWED = { status: 422, code: 'path_not_allowed' };
+  const PREFIXES = ['/apply', '/resources', '/r', '/in', '/'];
+  const arriving = (arrival_url_pattern: string | null, extra: Partial<DestinationRow> = {}): DestinationRow =>
+    ({ ...own, allowed_path_prefixes: PREFIXES, arrival_url_pattern, ...extra });
+  const save = (destination: DestinationRow, path_override: string | null) =>
+    completeSchedule({ open: { destination_id: OWN, path_override } }, OWN, new Map([[OWN, destination]]));
+
+  it.each([
+    ['/r/{ref}', '/r'], ['/r/{ref}', '/r/'], ['/r/{ref}', '/r/7K3QXMT'], ['/r/{ref}', '/%72/7K3QXMT'], ['/r/{ref}', '/r/7K3QXMT?wave=1'],
+    ['/in/{ref}', '/in/7K3QXMT'], ['/in/{ref}', '/in'], ['/r/', '/r/7K3QXMT'],
+  ])('%s rules out %s, for a new link and for one that is stored already', (pattern, path) => {
+    const destination = arriving(`https://origin.example.invalid${pattern}`);
+    expect(isAllowedPath(destination, path)).toBe(false);
+    expect(refusal(() => save(destination, path))).toMatchObject(NOT_ALLOWED);
+    expect(refusal(() => resolveUrl(destination, path))).toMatchObject(NOT_ALLOWED);
+    // The path itself is fine. Without the pattern it is one like any other.
+    expect(isAllowedPath(arriving(null), path)).toBe(true);
+  });
+
+  it.each(['/resources', '/apply', '/apply/r/7K3QXMT', '/in/7K3QXMT', '/r2'])('leaves %s alone', (path) => {
+    const destination = arriving('https://origin.example.invalid/r/{ref}');
+    expect(isAllowedPath(destination, path)).toBe(true);
+    expect(save(destination, path).open.path_override).toBe(path);
+  });
+
+  it.each([
+    ['is right under the root', 'https://origin.example.invalid/{ref}'], ['belongs to another origin', 'https://second.example.invalid/r/{ref}'],
+    ['is not a URL', '/r/{ref}'], ['is empty', ''],
+  ])('says nothing about other pages when the pattern %s', (_, pattern) => {
+    expect(isAllowedPath(arriving(pattern), '/r/7K3QXMT')).toBe(true);
+  });
+
+  it('refuses what cannot be decoded, because nobody can say where it leads', () => {
+    expect(isArrivalPath(arriving('https://origin.example.invalid/r/{ref}'), new URL('https://origin.example.invalid/apply/%ff'))).toBe(true);
+  });
+
+  it.each([PREFIXES, []])('is no landing page either, whatever prefixes are allowed: %j', (...allowed_path_prefixes) => {
+    const arrival = 'https://origin.example.invalid/r/{ref}';
+    const landing = arriving(arrival, { allowed_path_prefixes, landing_url_pattern: 'https://origin.example.invalid/r/foo' });
+    expect(refusal(() => save(landing, null))).toMatchObject(NOT_ALLOWED);
+    expect(refusal(() => resolveUrl(landing, null))).toMatchObject(NOT_ALLOWED);
+    const base = arriving(arrival, { allowed_path_prefixes, base_url: 'https://origin.example.invalid/r', landing_url_pattern: null });
+    expect(refusal(() => resolveUrl(base, null))).toMatchObject(NOT_ALLOWED);
   });
 });
 

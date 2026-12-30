@@ -1,5 +1,4 @@
 import { forcesM0, readStoredManifest } from '@waggle/connector-sdk';
-import { STEP_UP_MUTATION_MAX_AGE_S } from '@waggle/contracts/constants';
 import { type ProgramSettings, ProgramSettingsSchema } from '@waggle/contracts/dtos';
 import { AudienceAgePolicySchema, CookieModeSchema, PrivacyModeSchema, ProgramStateSchema } from '@waggle/contracts/enums';
 import { CurrencySchema, IanaTimezoneSchema, Iso8601Schema } from '@waggle/contracts/primitives';
@@ -7,9 +6,9 @@ import { type Database, type TenantTx, withTenantTx } from '@waggle/db';
 import type { Selectable } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
-import { type Actor, ADMIN_ROLES, authenticate, authorizeProgram, parseId, READ_ROLES, writeAudit } from './_shared/access';
+import { type Actor, ADMIN_ROLES, authenticate, authorizeProgram, parseId, READ_ROLES, requireStepUp, writeAudit } from './_shared/access';
 import { rejectIfInUse } from './_shared/db-errors';
-import { LabelSchema, MAX_INT4 } from './_shared/fields';
+import { hasContactData, LabelSchema, MAX_INT4 } from './_shared/fields';
 import { assertNotEmpty, json, noContent, notFound, readBody, route, type RouteDeps, type RouteHandler, unprocessable } from './_shared/http';
 
 type ProgramRow = Selectable<Database['program']>;
@@ -24,7 +23,8 @@ const settingsShape = {
   allow_bare_fallback: z.boolean(),
   decision_blindness_enabled: z.boolean(),
   privacy_policy_approved_at: Iso8601Schema.nullable(),
-  privacy_policy_version: LabelSchema.nullable(),
+  /** Goes into the audit log. */
+  privacy_policy_version: LabelSchema.refine((version) => !hasContactData(version)).nullable(),
   current_state: ProgramStateSchema,
   program_end_at: Iso8601Schema.nullable(),
 };
@@ -36,7 +36,9 @@ const governedShape = {
   audience_age_policy: AudienceAgePolicySchema,
   review_window_active: z.boolean(),
 };
-const GOVERNED_FIELDS = Object.keys(governedShape);
+/** Settings that a new program may state as well, but that weaken or vouch for privacy just like the ones above. */
+const EXTRA_GOVERNED_FIELDS = ['decision_blindness_enabled', 'privacy_policy_approved_at', 'privacy_policy_version'] as const;
+const GOVERNED_FIELDS = [...Object.keys(governedShape), ...EXTRA_GOVERNED_FIELDS];
 
 const SlugSchema = z.string().max(64).regex(/^[a-z0-9][a-z0-9-]*$/);
 
@@ -83,8 +85,10 @@ export function createProgramHandlers(injected?: RouteDeps): ProgramHandlers {
             .values({ org_id: actor.orgId, id: uuidv7(), ...input })
             .returningAll()
             .executeTakeFirstOrThrow();
-          // A program that starts out tracking people leaves the same trail as one switched to it later.
-          if (row.privacy_mode !== 'M0') await auditPrivacy(trx, actor, null, row);
+          // A program that starts out with one of these leaves the same trail as one switched to it later.
+          const isNotable =
+            row.privacy_mode !== 'M0' || row.decision_blindness_enabled || row.privacy_policy_approved_at !== null || row.privacy_policy_version !== null;
+          if (isNotable) await auditPrivacy(trx, actor, null, row);
           return row;
         });
         return json(toProgramSettings(program), 201);
@@ -162,10 +166,6 @@ export function createProgramHandlers(injected?: RouteDeps): ProgramHandlers {
   };
 }
 
-function requireStepUp(deps: RouteDeps, actor: Actor): void {
-  deps.authGuard.assertStepUp(actor.authTimeUnix, STEP_UP_MUTATION_MAX_AGE_S, Math.floor(Date.now() / 1000));
-}
-
 /**
  * A connection for a minor audience keeps its program at M0 with cookies off (V3 §2.4). One whose manifest is
  * damaged does too, because its age policy is not known. The caller holds the lock on the program row, which a
@@ -199,7 +199,10 @@ async function auditChanges(trx: TenantTx, actor: Actor, before: ProgramRow, aft
   if (
     before.privacy_mode !== after.privacy_mode ||
     before.cookie_mode !== after.cookie_mode ||
-    before.audience_age_policy !== after.audience_age_policy
+    before.audience_age_policy !== after.audience_age_policy ||
+    before.decision_blindness_enabled !== after.decision_blindness_enabled ||
+    before.privacy_policy_approved_at?.getTime() !== after.privacy_policy_approved_at?.getTime() ||
+    before.privacy_policy_version !== after.privacy_policy_version
   ) {
     await auditPrivacy(trx, actor, before, after);
   }
@@ -228,6 +231,12 @@ function auditPrivacy(trx: TenantTx, actor: Actor, before: ProgramRow | null, af
       to_cookie_mode: after.cookie_mode,
       from_audience_age_policy: before?.audience_age_policy ?? null,
       to_audience_age_policy: after.audience_age_policy,
+      from_decision_blindness_enabled: before?.decision_blindness_enabled ?? null,
+      to_decision_blindness_enabled: after.decision_blindness_enabled,
+      from_privacy_policy_approved_at: before?.privacy_policy_approved_at?.toISOString() ?? null,
+      to_privacy_policy_approved_at: after.privacy_policy_approved_at?.toISOString() ?? null,
+      from_privacy_policy_version: before?.privacy_policy_version ?? null,
+      to_privacy_policy_version: after.privacy_policy_version,
     },
   });
 }

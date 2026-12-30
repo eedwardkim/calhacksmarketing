@@ -14,7 +14,8 @@ import { orgRoute } from '../settings/roles/_lib/org-request';
 import { call, createHarness, type Harness, idOf, TENANTS } from './_shared/testing';
 import { createProgramHandlers } from './handlers';
 
-// privacy_mode, cookie_mode, audience_age_policy and review_window_active.
+// privacy_mode, cookie_mode, audience_age_policy and review_window_active, and the three settings that follow the
+// same rules once a program exists: decision_blindness_enabled, privacy_policy_approved_at and privacy_policy_version.
 
 const ORG = TENANTS.hive.org_id;
 const OWNER = idOf('hive', 'auth.user');
@@ -51,6 +52,26 @@ async function newProgram(settings: Settings = M0): Promise<string> {
   return id;
 }
 
+/** What the three further settings are before a test changes them. A PATCH answers with the same form. */
+interface Policy {
+  decision_blindness_enabled: boolean;
+  privacy_policy_approved_at: string | null;
+  privacy_policy_version: string | null;
+}
+const NO_POLICY: Policy = { decision_blindness_enabled: false, privacy_policy_approved_at: null, privacy_policy_version: null };
+const POLICY: Policy = { decision_blindness_enabled: true, privacy_policy_approved_at: '2026-08-01T09:30:00.000Z', privacy_policy_version: '2026-08' };
+async function newProgramWith(policy: Policy): Promise<string> {
+  const id = await newProgram(M0);
+  await harness.sql(ORG, 'update program set decision_blindness_enabled = $2, privacy_policy_approved_at = $3, privacy_policy_version = $4 where id = $1', [
+    id, policy.decision_blindness_enabled, policy.privacy_policy_approved_at, policy.privacy_policy_version,
+  ]);
+  return id;
+}
+async function storedPolicy(id: string): Promise<Policy> {
+  const [row] = await harness.sql(ORG, 'select decision_blindness_enabled, privacy_policy_approved_at, privacy_policy_version from program where id = $1', [id]);
+  return { ...(row as unknown as Policy), privacy_policy_approved_at: (row?.privacy_policy_approved_at as Date | null)?.toISOString() ?? null };
+}
+
 const stored = async (id: string) =>
   (await harness.sql(ORG, 'select privacy_mode, cookie_mode, audience_age_policy, review_window_active from program where id = $1', [id]))[0];
 
@@ -72,7 +93,7 @@ const side = ({ metadata_json }: AuditRow, prefix: RegExp) =>
 const BEFORE = /^(from|before|old)/;
 const AFTER = /^(to|after|new)/;
 
-const patch = (id: string, body: Change & { name?: string; slug?: string }, caller: { role?: Role | null; signedInSecondsAgo?: number } = {}) =>
+const patch = (id: string, body: Change & Partial<Policy> & { name?: string; slug?: string }, caller: { role?: Role | null; signedInSecondsAgo?: number } = {}) =>
   call(createProgramHandlers(harness.deps).item.PATCH, { id, body, caller: { tenant: 'hive', role: 'owner', ...caller } });
 
 async function expectRefused(id: string, before: Settings, answer: Awaited<ReturnType<typeof patch>>, status: number, code?: string) {
@@ -129,6 +150,62 @@ describe.each(CHANGES)('changing $name', ({ from, change, action }) => {
   });
 });
 
+const POLICY_CHANGES: { name: string; from: Policy; change: Partial<Policy> }[] = [
+  { name: 'decision_blindness_enabled', from: NO_POLICY, change: { decision_blindness_enabled: true } },
+  { name: 'decision_blindness_enabled back', from: POLICY, change: { decision_blindness_enabled: false } },
+  { name: 'privacy_policy_approved_at', from: NO_POLICY, change: { privacy_policy_approved_at: '2026-09-01T12:00:00.000Z' } },
+  { name: 'privacy_policy_approved_at back', from: POLICY, change: { privacy_policy_approved_at: null } },
+  { name: 'privacy_policy_version', from: POLICY, change: { privacy_policy_version: '2026-09' } },
+  { name: 'privacy_policy_version back', from: POLICY, change: { privacy_policy_version: null } },
+];
+
+describe.each(POLICY_CHANGES)('changing $name', ({ from, change }) => {
+  async function refused(id: string, answer: Awaited<ReturnType<typeof patch>>, code: string) {
+    expect(answer).toMatchObject({ status: 403, body: { error: { code } } });
+    expect(await storedPolicy(id)).toEqual(from);
+    expect(await auditOf(id)).toEqual([]);
+  }
+
+  it.each<Role>(['owner', 'admin'])('works for role %s 300 s after sign-in and is audited with before and after', async (role) => {
+    const id = await newProgramWith(from);
+    const { status, body } = await patch(id, change, { role, signedInSecondsAgo: STEP_UP_MUTATION_MAX_AGE_S });
+    const to = { ...from, ...change };
+    expect(status).toBe(200);
+    expect(body).toMatchObject(to);
+    expect(await storedPolicy(id)).toEqual(to);
+    const prefixed = (prefix: string, values: object) => Object.fromEntries(Object.entries(values).map(([field, value]) => [`${prefix}_${field}`, value]));
+    const { review_window_active: _separate, ...modes } = M0;
+    expect(await auditOf(id)).toEqual([{
+      action: 'privacy_mode.changed', actor_type: 'user', actor_user_id: OWNER, target_type: 'program',
+      metadata_json: { ...prefixed('from', { ...modes, ...from }), ...prefixed('to', { ...modes, ...to }) },
+    }]);
+  });
+
+  it('asks for a new sign-in after 301 s', async () => {
+    const id = await newProgramWith(from);
+    await refused(id, await patch(id, change, { signedInSecondsAgo: 301 }), 'step_up_required');
+  });
+
+  it.each<Role | null>(['marketer', 'outreach', 'analyst', 'reviewer', 'volunteer', 'partner', null])('is refused to role %s', async (role) => {
+    const id = await newProgramWith(from);
+    await refused(id, await patch(id, change, { role }), 'forbidden');
+  });
+
+  it('writes no audit entry when the value is already set', async () => {
+    const id = await newProgramWith(from);
+    const same = Object.fromEntries(Object.keys(change).map((field) => [field, from[field as keyof Policy]]));
+    expect((await patch(id, same)).status).toBe(200);
+    expect(await storedPolicy(id)).toEqual(from);
+    expect(await auditOf(id)).toEqual([]);
+  });
+});
+
+it('keeps contact data out of the version, because the audit log can never be erased', async () => {
+  const id = await newProgramWith(NO_POLICY);
+  expect(await patch(id, { privacy_policy_version: 'ask person@example.invalid' })).toMatchObject({ status: 400, body: { error: { code: 'invalid_request' } } });
+  expect(await storedPolicy(id)).toEqual(NO_POLICY);
+});
+
 it('writes one entry of each kind when both change together', async () => {
   const id = await newProgram(M1);
   expect((await patch(id, { privacy_mode: 'M0', review_window_active: true })).status).toBe(200);
@@ -180,6 +257,24 @@ describe('combinations the schema forbids', () => {
     expect(status).toBe(422);
     expect(ApiErrorDtoSchema.safeParse(body).success).toBe(true);
     expect(await created()).toEqual([]);
+  });
+
+  it.each([
+    [{}, 0], [{ decision_blindness_enabled: false, privacy_policy_version: null }, 0], [{ privacy_mode: 'M1' }, 1],
+    [{ decision_blindness_enabled: true }, 1], [{ privacy_policy_approved_at: '2026-08-01T09:30:00Z' }, 1], [{ privacy_policy_version: '2026-08' }, 1],
+    [{ privacy_mode: 'M2', cookie_mode: 'on', ...POLICY }, 1],
+  ])('POST %j is audited %i time(s)', async (settings, entries) => {
+    const { status, body } = await create({ slug: `n-${uuidv7()}`, ...settings });
+    expect(status).toBe(201);
+    const audit = await auditOf(body.id);
+    expect(audit.map(({ action }) => action)).toEqual(Array.from({ length: entries }, () => 'privacy_mode.changed'));
+    for (const entry of audit) {
+      expect(new Set(side(entry, BEFORE))).toEqual(new Set([null]));
+      const { decision_blindness_enabled, privacy_policy_approved_at, privacy_policy_version } = body;
+      expect(entry.metadata_json).toMatchObject({
+        to_decision_blindness_enabled: decision_blindness_enabled, to_privacy_policy_approved_at: privacy_policy_approved_at, to_privacy_policy_version: privacy_policy_version,
+      });
+    }
   });
 
   it('creating a program follows the same role and sign-in rules', async () => {

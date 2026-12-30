@@ -4,6 +4,7 @@ import { INCOMPLETE_EXPORT_MAX_ROWS, INCOMPLETE_EXPORT_ORG_DAILY_MAX, INCOMPLETE
 import { Banner, Button, Modal, TextAreaField } from '@waggle/ui';
 import { type FormEvent, useState } from 'react';
 import type { ApiClient } from '../../lib/api-client';
+import { saveFile } from '../shared/download';
 import { RequestError } from '../shared/request-error';
 import { useRequest } from '../shared/use-request';
 import { describeFilters, type Filters, listBody } from './filters';
@@ -29,7 +30,7 @@ export function ExportModal({ api, programId, filters, stages, buckets, onClose 
     const reason = String(new FormData(event.currentTarget).get('reason') ?? '');
     void run(async () => {
       const response = await api.raw('POST', '/api/incomplete/export', { body: listBody(programId, filters, { reason }) });
-      save(await response.blob(), filenameOf(response));
+      await saveFile(response, 'incomplete.csv');
       setIsPartial(response.headers.get('x-waggle-partial') === 'true');
     });
   };
@@ -59,16 +60,4 @@ export function ExportModal({ api, programId, filters, stages, buckets, onClose 
       </form>
     </Modal>
   );
-}
-
-const filenameOf = (response: Response): string => /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'incomplete.csv';
-
-/** The route needs a JSON body, which a plain link or form cannot send. */
-function save(file: Blob, name: string): void {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
 }

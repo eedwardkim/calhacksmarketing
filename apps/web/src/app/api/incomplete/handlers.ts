@@ -1,31 +1,18 @@
 import { recordAudit } from '@waggle/auth';
-import {
-  EXPORT_STEP_UP_MAX_AGE_S, INCOMPLETE_EXPORT_MAX_ROWS, INCOMPLETE_EXPORT_ORG_DAILY_MAX, INCOMPLETE_EXPORT_USER_DAILY_MAX,
-  INCOMPLETE_PAGE_MAX, STEP_UP_MUTATION_MAX_AGE_S,
-} from '@waggle/contracts/constants';
+import { EXPORT_STEP_UP_MAX_AGE_S, INCOMPLETE_EXPORT_MAX_ROWS, INCOMPLETE_PAGE_MAX, STEP_UP_MUTATION_MAX_AGE_S } from '@waggle/contracts/constants';
 import { type IncompleteBrowserItem, IncompleteBrowserPageDtoSchema, type ReminderResponseDto } from '@waggle/contracts/dtos';
 import { withTenantTx } from '@waggle/db';
 import { getContainer } from '../../../lib/container';
 import { getWebEnv } from '../../../lib/env';
 import { ApiError, toErrorResponse } from '../../../lib/errors';
+import { assertSameOrigin } from '../../../lib/same-origin';
 import type { Actor } from '../programs/_shared/access';
 import { authorizeIncomplete, type IncompleteDeps, type ProgramScope } from './access';
-import { CSV_CONTENT_TYPE, csvFilename, toCsv, watermarkValue } from './csv';
+import { watermarkValue } from './csv';
+import { consumeExportQuota, csvDownload, PRIVATE_HEADERS, withPrivateHeaders } from './export';
 import { sendReminders } from './origin-client';
-import {
-  assertSameOrigin, IncompleteExportSchema, type IncompleteQuery, IncompleteQuerySchema, IncompleteReminderSchema, readWrapper,
-} from './request';
+import { IncompleteExportSchema, type IncompleteQuery, IncompleteQuerySchema, IncompleteReminderSchema, readWrapper } from './request';
 import { scanIncomplete } from './scan';
-
-const DAY_S = 86_400;
-
-/** Contact data: no cache keeps it, and nothing about the request reaches another site. Errors carry these too. */
-export const PRIVATE_HEADERS = {
-  'Cache-Control': 'no-store',
-  Pragma: 'no-cache',
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'no-referrer',
-} as const;
 
 export function createIncompleteHandlers(injected?: IncompleteDeps) {
   /** Tests inject their dependencies. Production resolves them per request, so a build needs no env. */
@@ -33,9 +20,7 @@ export function createIncompleteHandlers(injected?: IncompleteDeps) {
     try {
       return await run(request, injected ?? resolveDeps());
     } catch (error) {
-      const response = toErrorResponse(error);
-      Object.entries(PRIVATE_HEADERS).forEach(([name, value]) => response.headers.set(name, value));
-      return response;
+      return withPrivateHeaders(toErrorResponse(error));
     }
   };
 
@@ -56,18 +41,19 @@ export function createIncompleteHandlers(injected?: IncompleteDeps) {
       const scope = await authorizeIncomplete(request, deps, body.program_id, { requireExport: true });
       assertStepUp(deps, scope.actor, EXPORT_STEP_UP_MAX_AGE_S);
       await assertKnownFilters(deps, scope, body);
-      await consumeExportQuota(deps, scope.actor);
+      await consumeExportQuota(deps.rateLimit, scope.actor, 'incomplete');
 
       const { items, is_partial_scan: isPartial } = await scanIncomplete(deps, scope, body, INCOMPLETE_EXPORT_MAX_ROWS);
       const exportedAt = deps.now();
-      const csv = toCsv(
-        {
+      const file = csvDownload('incomplete', {
+        watermark: {
           exportedBy: scope.actor.userId, exportedAt, programSlug: scope.programKey, filter: filterText(body), rowCount: items.length,
           reason: body.reason,
         },
-        CSV_COLUMNS.map(([name]) => name),
-        items.map((item) => CSV_COLUMNS.map(([, read]) => read(item))),
-      );
+        header: CSV_COLUMNS.map(([name]) => name),
+        rows: items.map((item) => CSV_COLUMNS.map(([, read]) => read(item))),
+        isPartial,
+      });
       // Committed before the first byte leaves: an export that cannot be recorded does not happen.
       await audit(deps, scope, 'incomplete.export', items.length, watermarkValue(body.reason, 160), {
         stage_key: body.stage_key ?? null,
@@ -75,16 +61,7 @@ export function createIncompleteHandlers(injected?: IncompleteDeps) {
         source: sourceText(body),
         partial: isPartial,
       });
-      const filename = csvFilename(`incomplete-${scope.programKey}-${exportedAt.toISOString().slice(0, 10)}`);
-      return new Response(csv, {
-        headers: {
-          ...PRIVATE_HEADERS,
-          'Content-Type': CSV_CONTENT_TYPE,
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          // The file itself has a fixed format, so the page has to be told that rows are missing.
-          'X-Waggle-Partial': String(isPartial),
-        },
-      });
+      return file;
     }),
 
     reminders: route(async (request, deps) => {
@@ -156,22 +133,6 @@ async function assertKnownFilters(
       if (!bucket) throw new ApiError(400, 'unknown_source_bucket', 'This program has no such source bucket.');
     }
   });
-}
-
-/** The person first: their own refused attempts must not use up the quota of the organization. */
-async function consumeExportQuota({ rateLimit }: IncompleteDeps, { orgId, userId }: Actor): Promise<void> {
-  const limits = [
-    [`incomplete.export:user:${userId}`, INCOMPLETE_EXPORT_USER_DAILY_MAX],
-    ['incomplete.export:org', INCOMPLETE_EXPORT_ORG_DAILY_MAX],
-  ] as const;
-  for (const [key, limit] of limits) {
-    const { allowed, retryAfterSec } = await rateLimit.consume(orgId, key, limit, DAY_S);
-    if (!allowed) {
-      throw new ApiError(429, 'export_limit_reached', 'The daily number of exports is used up. Try again tomorrow.', {
-        'Retry-After': String(retryAfterSec),
-      });
-    }
-  }
 }
 
 function audit(

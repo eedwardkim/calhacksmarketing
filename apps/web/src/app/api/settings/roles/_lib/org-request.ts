@@ -8,6 +8,7 @@ import type { z } from 'zod';
 import { getContainer } from '../../../../../lib/container';
 import { getWebEnv } from '../../../../../lib/env';
 import { ApiError, toErrorResponse } from '../../../../../lib/errors';
+import { assertSameOrigin } from '../../../../../lib/same-origin';
 
 // Shared by the audit and settings routes: session, organization, CSRF, body parsing and error copy.
 
@@ -57,14 +58,6 @@ export function orgRoute<Deps extends OrgRouteDeps, Params = Record<string, neve
       return toErrorResponse(translate(error));
     }
   };
-}
-
-/** The session cookie is SameSite=Lax; this also covers sibling subdomains, which count as same-site. */
-function assertSameOrigin(req: Request, appOrigin: string): void {
-  const site = req.headers.get('sec-fetch-site');
-  const origin = req.headers.get('origin');
-  const foreign = site !== null ? site !== 'same-origin' && site !== 'none' : origin !== null && origin !== appOrigin;
-  if (foreign) throw new ApiError(403, 'cross_site_request', 'This request did not come from the app.');
 }
 
 async function resolveOrg(db: Kysely<Database>, requested: string | null, userId: string): Promise<string> {

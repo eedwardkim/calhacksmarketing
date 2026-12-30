@@ -20,20 +20,11 @@ const MAX_ROUNDS = 3;
 /** Sends a link to the edge (V3 §3.5). It reads the database and never writes to it: saving a link is what makes versions. */
 export function createPublishHandler(injected?: PublishDeps): RouteHandler<{ id: string }> {
   return route<PublishDeps>(injected, async (request, deps, params) => {
-    assertSameOrigin(request);
     const actor = await authenticate(request, deps);
     await authorizeRow(deps, actor, WRITE_ROLES, 'placement_ref', params.id);
     const { fallback_url = null } = (await hasBody(request)) ? await readBody(request, PublishBodySchema) : {};
     return json(await publish(deps, actor.orgId, parseId(params.id), fallback_url));
   });
-}
-
-/** A POST without a body needs no preflight, so the content type cannot protect this route as it does the others. */
-function assertSameOrigin(request: Request): void {
-  const site = request.headers.get('sec-fetch-site');
-  if (site !== null && site !== 'same-origin' && site !== 'none') {
-    throw new ApiError(403, 'cross_site_request', 'This request did not come from the app.');
-  }
 }
 
 /** Next.js hands over a stream even when nothing was sent, so only reading from it can tell. */
@@ -51,7 +42,7 @@ async function hasBody(request: Request): Promise<boolean> {
  * link again after the write finds that out, and the next round repairs it. No database connection is held
  * while the edge is written to, because the pool is small.
  */
-async function publish(deps: PublishDeps, orgId: string, id: string, fallbackUrl: string | null) {
+export async function publish(deps: Pick<PublishDeps, 'db' | 'edgePublisher'>, orgId: string, id: string, fallbackUrl: string | null) {
   const written = new Set<string>();
   let current = await loadSnapshot(deps.db, orgId, id);
   for (let round = 1; round <= MAX_ROUNDS; round++) {

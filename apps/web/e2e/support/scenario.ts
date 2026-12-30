@@ -1,9 +1,10 @@
 import { deriveExternalSubjectId } from '@waggle/conversion-sdk';
+import { createProvenanceFirewallPort } from '@waggle/governance';
 import type { OriginSimulator } from '@waggle/simulator';
 import pg from 'pg';
 import { v7 as uuidv7 } from 'uuid';
 import { idOf, rowsOf, tenants } from '../../../../scripts/verify/skeleton/lib/fixtures';
-import { ORG, OTHER_ORG, PROGRAM } from './ids';
+import { ORG, OTHER_ORG, PROGRAM, SIBLING_PROGRAM } from './ids';
 
 // What the browser tests find in the database, on top of the golden tenants. All of it is synthetic.
 
@@ -100,6 +101,15 @@ export async function arrange(migratorUrl: string, origin: OriginSimulator): Pro
       await convert(30, { goal: true });
       // Two of the people at the origin are known here, with a source.
       await convert(2, { touch: 'link', externalIds: ['person-1', 'person-2'].map((id) => deriveExternalSubjectId(origin.keys.subject, origin.config.identityNamespace, id).externalSubjectId) });
+
+      // The sibling program is a finished cycle: sealed, with one value that was withheld.
+      const metric = (source: string, value: number | null) =>
+        ({ program_id: SIBLING_PROGRAM, metric_key: 'conversions', dimensions: { source }, value, provenance: 'first_party' }) as const;
+      const seal = createProvenanceFirewallPort().buildSealedRollup([metric('flyers', 42), metric('newsletter', null)]);
+      await client.query(
+        `insert into rollup_sealed (org_id, id, program_id, sealed_at, checksum_sha256, provenance, payload_json) values ($1, $2, $3, now(), $4, 'first_party', $5)`,
+        [ORG, uuidv7(), SIBLING_PROGRAM, seal.checksum_sha256, JSON.stringify(seal)],
+      );
     });
     await inOrg(OTHER_ORG, async () => {
       await join(OTHER_ORG, people.both, 'analyst');

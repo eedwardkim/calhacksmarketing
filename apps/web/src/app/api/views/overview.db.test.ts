@@ -229,6 +229,23 @@ describe('reconciliation', () => {
     expect(reconciliation.delta_pct).toBeCloseTo((Math.abs(origin - core) / Math.max(origin, core)) * 100, 10);
   });
 
+  it('names what a connection of the whole organization measures, unless it is disabled', async () => {
+    const program = await createProgram(harness);
+    await harness.sql(program.orgId, `update connection set status = 'disabled' where id = $1`, [program.connectionId]);
+    const said = async () => {
+      const { now, funnel } = await program.overview();
+      return [now.provenance, funnel[0]?.provenance];
+    };
+    const feed = await program.orgWideConnection('client_supplied');
+    try {
+      expect(await said()).toEqual([['client_supplied'], ['client_supplied']]);
+      await harness.sql(program.orgId, `update connection set status = 'disabled' where id = $1`, [feed.id]);
+      expect(await said()).toEqual([['first_party'], ['first_party']]);
+    } finally {
+      await feed.remove();
+    }
+  });
+
   it('reports the worst funnel stage of the latest day', async () => {
     const program = await createProgram(harness);
     await program.convert({ stage: 'started', count: 50 });

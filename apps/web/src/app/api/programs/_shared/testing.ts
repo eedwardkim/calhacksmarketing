@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import type { Role } from '@waggle/contracts/enums';
 import { AuthGuardError } from '@waggle/contracts/errors';
-import type { AuthGuardPort } from '@waggle/contracts/ports';
+import type { AuthGuardPort, RateLimitPort } from '@waggle/contracts/ports';
 import { createAppWebPool, createDb, type Database } from '@waggle/db';
 import { createScratchDatabase } from '@waggle/db/testing/scratch';
 import type { Kysely } from 'kysely';
 import pg from 'pg';
 import { inject } from 'vitest';
-import type { RouteHandler } from './http';
+import type { RouteDeps, RouteHandler } from './http';
 
 // Test support for the L3 routes. No route imports it.
 
@@ -36,10 +36,13 @@ export function idOf(tenant: TenantName, table: string, match: Record<string, un
   return row.id as string;
 }
 
+/** The origin that `call` sends its requests to. */
+export const APP_ORIGIN = 'https://waggle.example.invalid';
+
 export interface Harness {
   /** Runs as app_web, exactly like production. */
   db: Kysely<Database>;
-  deps: { db: Kysely<Database>; authGuard: AuthGuardPort };
+  deps: Required<RouteDeps>;
   /** SQL as `migrator` in one tenant's RLS context, for arranging rows and checking effects. */
   sql: <T extends pg.QueryResultRow>(orgId: string, text: string, values?: unknown[]) => Promise<T[]>;
   close: () => Promise<void>;
@@ -74,7 +77,7 @@ export async function createHarness(): Promise<Harness> {
     await close();
     throw error;
   }
-  return { db, deps: { db, authGuard: createStubAuthGuard() }, sql: run, close };
+  return { db, deps: { db, authGuard: createStubAuthGuard(), appOrigin: APP_ORIGIN }, sql: run, close };
 }
 
 async function seedTenant(admin: pg.Client, tenant: TenantFixture): Promise<void> {
@@ -103,6 +106,9 @@ const ORG_HEADER = 'x-waggle-org-id';
 const ROLE_HEADER = 'x-test-role';
 const TENANT_HEADER = 'x-test-tenant';
 const AGE_HEADER = 'x-test-auth-age';
+
+/** For handlers whose limit is not what the test is about. */
+export const NO_LIMIT: RateLimitPort = { consume: async () => ({ allowed: true, retryAfterSec: 0 }) };
 
 /** Follows the contract of L1's guard: static AuthGuardError copy, and a step-up measured from sign-in. */
 export function createStubAuthGuard(): AuthGuardPort {
@@ -152,7 +158,7 @@ export async function call(
     if (orgId !== null) headers.set(ORG_HEADER, orgId ?? TENANTS[caller.tenant].org_id);
   }
   if (body !== undefined) headers.set('content-type', 'application/json');
-  const url = new URL('https://waggle.example.invalid/api/test');
+  const url = new URL('/api/test', APP_ORIGIN);
   Object.entries(query).forEach(([name, value]) => url.searchParams.set(name, value));
   const request = new Request(url, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
   const response = await (handler as RouteHandler<{ id: string }>)(request, { params: Promise.resolve({ id }) });

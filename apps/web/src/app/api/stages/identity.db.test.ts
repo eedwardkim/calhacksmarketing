@@ -1,5 +1,9 @@
+import { DISABLED_MANIFEST } from '@waggle/connector-sdk';
+import type { Role } from '@waggle/contracts/enums';
+import { withTenantTx } from '@waggle/db';
 import { v7 as uuidv7 } from 'uuid';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { untilWaiting } from '../links/testing';
 import { call, createHarness, type Harness, idOf, type TenantName, TENANTS } from '../programs/_shared/testing';
 import { createStageHandlers } from './handlers';
 
@@ -57,17 +61,45 @@ describe('is_repeatable and entry_semantics', () => {
   });
 });
 
+async function connectAs(tenant: TenantName, programId: string, status: string, manifest: object): Promise<string> {
+  const [orgId, id] = [TENANTS[tenant].org_id, uuidv7()];
+  await harness.sql(
+    orgId,
+    `insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, 'webhook-generic', 'Orders', $4, $5)`,
+    [orgId, id, programId, JSON.stringify(manifest), status],
+  );
+  return id;
+}
+
+// Each says yes to the one question that is asked, but nobody can tell what else it means.
+describe.each([
+  { tenant: 'hive', flag: 'is_repeatable', capability: 'supports_repeat_conversions', code: 'repeat_conversions_unsupported' },
+  { tenant: 'nonHive', flag: 'is_decision_blind', capability: 'supports_decision_blindness', code: 'decision_blindness_unsupported' },
+] as const)('$flag and a manifest that cannot be read', ({ tenant, flag, capability, code }) => {
+  const GOOD = { ...DISABLED_MANIFEST, data_provenance_class: 'client_supplied', [capability]: true };
+  const { audience_age_policy: _omitted, ...INCOMPLETE } = GOOD;
+  const DAMAGED = { ...GOOD, data_provenance_class: 'guessed' };
+
+  it.each([['only the flag', { [capability]: true }], ['a missing field', INCOMPLETE], ['an unknown value', DAMAGED]])('refuses %s', async (_, manifest) => {
+    const connectionId = await connectAs(tenant, idOf(tenant, 'program'), 'active', manifest);
+    const before = await countStages(tenant);
+    expect(await create(tenant, { [flag]: true })).toMatchObject({ status: 422, body: { error: { code } } });
+    expect(await countStages(tenant)).toBe(before);
+    await harness.sql(TENANTS[tenant].org_id, 'delete from connection where id = $1', [connectionId]);
+  });
+
+  it.each([['before', [DAMAGED, GOOD]], ['after', [GOOD, DAMAGED]]])('is not hidden by one that comes %s a good one', async (_, manifests) => {
+    const ids = [];
+    for (const manifest of manifests) ids.push(await connectAs(tenant, idOf(tenant, 'program'), 'active', manifest));
+    expect((await create(tenant, { [flag]: true })).status).toBe(201);
+    await harness.sql(TENANTS[tenant].org_id, 'delete from connection where id = any($1)', [ids]);
+  });
+});
+
 describe('a repeatable stage', () => {
   const orgId = TENANTS.hive.org_id;
-  const connect = async (programId: string, status: string, supportsRepeats: unknown) => {
-    const id = uuidv7();
-    await harness.sql(
-      orgId,
-      `insert into connection (org_id, id, program_id, connector_type, display_name, capability_manifest_json, status) values ($1, $2, $3, 'webhook-generic', 'Orders', $4, $5)`,
-      [orgId, id, programId, JSON.stringify({ supports_repeat_conversions: supportsRepeats }), status],
-    );
-    return id;
-  };
+  const connect = (programId: string, status: string, supportsRepeats: unknown) =>
+    connectAs('hive', programId, status, { ...DISABLED_MANIFEST, data_provenance_class: 'client_supplied', supports_repeat_conversions: supportsRepeats });
 
   it('needs a connection that reports repeat conversions', async () => {
     const before = await countStages('hive');
@@ -118,6 +150,74 @@ describe('a decision-blind stage', () => {
     const id = await newStage('hive');
     expect((await patch('hive', id, { is_decision_blind: true })).status).toBe(200);
     expect(await isBlind('hive', id)).toBe(true);
+  });
+});
+
+// Showing it again reveals its counts to every reader (V3 §1), like switching off the setting of the program.
+describe('making a decision-blind stage visible', () => {
+  const ORG = TENANTS.hive.org_id;
+  const edit = (id: string, body: object, caller: { role?: Role; signedInSecondsAgo?: number } = {}) =>
+    call(createStageHandlers(harness.deps).item.PATCH, { id, body, caller: { tenant: 'hive', role: 'owner', ...caller } });
+  const isBlind = async (id: string) =>
+    (await harness.sql(ORG, 'select is_decision_blind from program_stage where id = $1', [id]))[0]?.is_decision_blind;
+  const auditOf = (id: string) =>
+    harness.sql(ORG, 'select action, actor_user_id, target_type, metadata_json from audit_log where target_id = $1', [id]);
+
+  // Only the clock stands still, so an age of exactly 300 s cannot turn into 301 s during a request.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each<Role>(['marketer', 'outreach', 'analyst', 'reviewer', 'volunteer', 'partner'])('is refused to role %s', async (role) => {
+    const id = await newStage('hive', { is_decision_blind: true });
+    expect(await edit(id, { is_decision_blind: false }, { role })).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } });
+    expect(await edit(id, { is_decision_blind: false, label: 'Renamed' }, { role })).toMatchObject({ status: 403, body: { error: { code: 'forbidden' } } });
+    expect(await isBlind(id)).toBe(true);
+    expect(await auditOf(id)).toEqual([]);
+  });
+
+  it.each<Role>(['owner', 'admin'])('takes role %s a sign-in of the last 300 s, and leaves one audit entry', async (role) => {
+    const id = await newStage('hive', { is_decision_blind: true });
+    expect(await edit(id, { is_decision_blind: false }, { role, signedInSecondsAgo: 301 })).toMatchObject({ status: 403, body: { error: { code: 'step_up_required' } } });
+    expect(await isBlind(id)).toBe(true);
+    expect(await auditOf(id)).toEqual([]);
+
+    expect(await edit(id, { is_decision_blind: false }, { role, signedInSecondsAgo: 300 })).toMatchObject({ status: 200, body: { is_decision_blind: false } });
+    expect(await isBlind(id)).toBe(false);
+    expect(await auditOf(id)).toEqual([{
+      action: 'privacy_mode.changed', actor_user_id: idOf('hive', 'auth.user'), target_type: 'program_stage',
+      metadata_json: { from_is_decision_blind: true, to_is_decision_blind: false },
+    }]);
+  });
+
+  it('leaves everything else to a marketer, long after signing in', async () => {
+    const marketer = { role: 'marketer' as const, signedInSecondsAgo: 86_400 };
+    const [open, blind] = [await newStage('hive'), await newStage('hive', { is_decision_blind: true })];
+    expect((await edit(open, { is_decision_blind: false, label: 'Renamed' }, marketer)).status).toBe(200);
+    expect((await edit(blind, { label: 'Renamed' }, marketer)).status).toBe(200);
+    expect((await edit(blind, { is_decision_blind: true }, marketer)).status).toBe(200);
+    expect((await edit(open, { is_decision_blind: true }, marketer)).status).toBe(200);
+    expect([await isBlind(open), await isBlind(blind)]).toEqual([true, true]);
+    expect([await auditOf(open), await auditOf(blind)]).toEqual([[], []]);
+  });
+
+  it('is refused when somebody hides the stage while the request is under way', async () => {
+    const id = await newStage('hive');
+    const { pending } = await withTenantTx(harness.db, ORG, async (trx) => {
+      await trx.updateTable('program_stage').set({ is_decision_blind: true }).where('org_id', '=', ORG).where('id', '=', id).execute();
+      const response = edit(id, { is_decision_blind: false }, { role: 'marketer' }); // still reads the old value
+      await untilWaiting(harness, 'hive', 1);
+      return { pending: response };
+    });
+    expect(await pending).toMatchObject({ status: 409, body: { error: { code: 'stage_blindness_changed' } } });
+    expect(await isBlind(id)).toBe(true);
+    expect(await auditOf(id)).toEqual([]);
+  });
+
+  it('is undone together with its audit entry when another field of the request is refused', async () => {
+    const id = await newStage('hive', { is_decision_blind: true });
+    expect((await edit(id, { is_decision_blind: false, sections: [{ section_key: 'basics', label: 'Basics', position: 1 }] })).status).toBe(422);
+    expect(await isBlind(id)).toBe(true);
+    expect(await auditOf(id)).toEqual([]);
   });
 });
 

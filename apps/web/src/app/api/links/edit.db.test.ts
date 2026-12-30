@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EdgePublisherPort } from '@waggle/contracts/ports';
+import { EdgePublishError } from '@waggle/edge-client';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { call, createHarness, type Harness, idOf, type TenantName, TENANTS } from '../programs/_shared/testing';
 import { createLinkHandlers } from './handlers';
 import {
@@ -170,6 +172,86 @@ describe('DELETE', () => {
     const audit = await harness.sql(orgId, 'select action, actor_type, actor_user_id, target_type, metadata_json from audit_log where target_id = $1', [id]);
     expect(audit).toMatchObject([{ action: 'link.retired', actor_type: 'user', actor_user_id: idOf('hive', 'auth.user'), target_type: 'placement_ref' }]);
     expect(JSON.stringify(audit)).not.toMatch(/Poster|remark/);
+  });
+
+  describe('and the edge', () => {
+    type Published = { status: string; version: number; stored: string | undefined };
+
+    /** Notes what it is asked to publish and what the database says at that moment, on a connection of its own. */
+    function edge(id: string, { fails = false } = {}) {
+      const published: Published[] = [];
+      const port: EdgePublisherPort = {
+        publishHostMapping: async () => ({ written: true }),
+        publishProgramState: async () => ({ written: true }),
+        publishBinding: async ({ status, v }) => {
+          const [row] = await harness.sql<{ status: string }>(TENANTS.hive.org_id, 'select status from placement_ref where id = $1', [id]);
+          published.push({ status, version: v, stored: row?.status });
+          if (fails) throw new EdgePublishError('edge_unavailable');
+          return { written: true };
+        },
+      };
+      const send = async () => {
+        const { status, body, headers } = await call(createLinkHandlers({ ...harness.deps, edgePublisher: port }).item.DELETE, { ...as('hive'), id });
+        return [status, body, headers.get('x-edge-sync-status')];
+      };
+      return { published, send };
+    }
+
+    it.each(['wrapped', 'both'])('hears of a retired %s link after the commit, and nothing of a second DELETE', async (published_form) => {
+      const { id } = await create('hive', { published_form });
+      const { published, send } = edge(id);
+      expect(await send()).toEqual([204, null, 'synced']);
+      expect(published).toEqual([{ status: 'retired', version: 2, stored: 'retired' }]);
+      expect(await send()).toEqual([204, null, 'not_applicable']);
+      expect(published).toHaveLength(1);
+    });
+
+    it('may fail: the link stays retired, and the log names the class of the error only', async () => {
+      const { id, ref_code } = await create('hive');
+      const { published, send } = edge(id, { fails: true });
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(await send()).toEqual([204, null, 'pending']);
+      const logged = log.mock.calls;
+      log.mockRestore();
+      expect(published).toHaveLength(1);
+      expect(logged).toEqual([['[links] retire_edge_publish_failed', { errorClass: 'ApiError' }]]);
+      expect(JSON.stringify(logged)).not.toContain(ref_code);
+      expect(await bindingsOf(harness, 'hive', id)).toMatchObject([{ status: 'retired' }]);
+    });
+
+    it('is pending without a publisher', async () => {
+      const { id } = await create('hive');
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect((await retire('hive', id)).headers.get('x-edge-sync-status')).toBe('pending');
+      log.mockRestore();
+    });
+
+    it('has nothing to do with a direct link', async () => {
+      const { id } = await create('hive', { published_form: 'direct' });
+      const { published, send } = edge(id);
+      expect(await send()).toEqual([204, null, 'not_applicable']);
+      expect(published).toEqual([]);
+    });
+
+    it('is written to without holding a database connection', async () => {
+      const links = [];
+      for (let n = 0; n < 12; n += 1) links.push((await create('hive')).id); // more than the pool has connections
+      let [waiting, release] = [0, () => {}];
+      const allWait = new Promise<void>((resolve) => { release = resolve; });
+      const port: EdgePublisherPort = {
+        publishHostMapping: async () => ({ written: true }),
+        publishProgramState: async () => ({ written: true }),
+        publishBinding: async () => {
+          waiting += 1;
+          if (waiting === links.length) release();
+          await allWait;
+          return { written: true };
+        },
+      };
+      const { DELETE } = createLinkHandlers({ ...harness.deps, edgePublisher: port }).item;
+      const answers = await Promise.all(links.map((id) => call(DELETE, { ...as('hive'), id })));
+      expect(answers.map(({ headers }) => headers.get('x-edge-sync-status'))).toEqual(links.map(() => 'synced'));
+    });
   });
 
   it('is final: neither a second DELETE nor a PATCH touches the history again', async () => {

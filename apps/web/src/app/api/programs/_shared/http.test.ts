@@ -1,11 +1,13 @@
 import { ApiErrorDtoSchema } from '@waggle/contracts/dtos';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { json, readBody, route, type RouteDeps } from './http';
 
 const EchoSchema = z.strictObject({ label: z.string() });
 // readBody is what is under test, and it touches neither dependency.
-const handler = route<RouteDeps, unknown>({} as RouteDeps, async (request) => json(await readBody(request, EchoSchema)));
+const APP_ORIGIN = 'https://waggle.example.invalid';
+const DEPS = { appOrigin: APP_ORIGIN } as RouteDeps;
+const handler = route<RouteDeps, unknown>(DEPS, async (request) => json(await readBody(request, EchoSchema)));
 
 async function send(body: BodyInit | null, headers: Record<string, string> = { 'content-type': 'application/json' }) {
   const init = { method: 'POST', headers, body, duplex: 'half' };
@@ -15,6 +17,28 @@ async function send(body: BodyInit | null, headers: Record<string, string> = { '
 
 const VALID = JSON.stringify({ label: 'Poster' });
 const MEBIBYTE = 1_048_576;
+
+describe('where a request comes from', () => {
+  const run = vi.fn(async () => json({}));
+  const guarded = route<RouteDeps, unknown>(DEPS, run);
+  const ask = async (method: string, headers: Record<string, string>) => {
+    run.mockClear();
+    const response = await guarded(new Request(`${APP_ORIGIN}/api/test`, { method, headers }), { params: Promise.resolve({}) });
+    return [response.status, run.mock.calls.length];
+  };
+
+  it.each(['POST', 'PATCH', 'PUT', 'DELETE'])('%s is refused before the handler runs unless both headers name the app', async (method) => {
+    for (const headers of [
+      { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'same-site', origin: APP_ORIGIN }, { origin: 'https://other.example.invalid' },
+      { 'sec-fetch-site': 'same-origin', origin: 'https://other.example.invalid' }, { origin: 'null' },
+    ]) expect(await ask(method, headers as Record<string, string>)).toEqual([403, 0]);
+    for (const headers of [{}, { 'sec-fetch-site': 'same-origin', origin: APP_ORIGIN }]) expect(await ask(method, headers as Record<string, string>)).toEqual([200, 1]);
+  });
+
+  it.each(['GET', 'HEAD'])('%s changes nothing, so a link from another site still works', async (method) => {
+    expect(await ask(method, { 'sec-fetch-site': 'cross-site' })).toEqual([200, 1]);
+  });
+});
 
 describe('request bodies', () => {
   it.each(['application/json', 'application/json; charset=utf-8', 'Application/JSON'])('accepts %s', async (type) => {

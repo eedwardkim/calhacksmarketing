@@ -182,6 +182,61 @@ describe('cost', () => {
   });
 });
 
+describe('a connection of the whole organization', () => {
+  const SYNCED = '2026-10-05T08:00:00.000Z';
+  const EARLIER = '2026-10-04T08:00:00.000Z';
+  /** What the total row and the inspector say about where conversions come from and how fresh they are. */
+  async function said(program: Awaited<ReturnType<typeof createProgram>>, linkId: string) {
+    return { provenance: rowOf(await program.links(), 'total').provenance, synced: (await program.inspect(linkId)).last_conversion_sync_at };
+  }
+
+  it.each(['hive', 'nonHive'] as const)('speaks for a program of %s that has none of its own', async (tenant) => {
+    const program = await createProgram(harness, { tenant });
+    const link = await program.link('alpha');
+    await program.convert({ count: 1, touches: [{ link: link.id, hours: 1 }] });
+    await program.attribute();
+    await harness.sql(program.orgId, `update connection set status = 'disabled' where id = $1`, [program.connectionId]);
+    const feed = await program.orgWideConnection('client_supplied', { last_sync_at: SYNCED });
+    try {
+      expect(await said(program, link.id)).toEqual({ provenance: ['client_supplied'], synced: SYNCED });
+    } finally {
+      await feed.remove();
+    }
+  });
+
+  it('adds to what the connection of the program says', async () => {
+    const program = await createProgram(harness);
+    const link = await program.link('alpha');
+    await program.convert({ count: 1, touches: [{ link: link.id, hours: 1 }] });
+    await program.attribute();
+    await harness.sql(program.orgId, 'update connection set last_sync_at = $2 where id = $1', [program.connectionId, EARLIER]);
+    const feed = await program.orgWideConnection('client_supplied', { last_sync_at: SYNCED });
+    try {
+      expect(await said(program, link.id)).toEqual({ provenance: ['first_party', 'client_supplied'], synced: SYNCED });
+    } finally {
+      await feed.remove();
+    }
+  });
+
+  it('says nothing once it is disabled, or when it belongs to another organization or another program', async () => {
+    const [program, sibling, foreign] = [await createProgram(harness), await createProgram(harness), await createProgram(harness, { tenant: 'nonHive' })];
+    const link = await program.link('alpha');
+    await program.convert({ count: 1, touches: [{ link: link.id, hours: 1 }] });
+    await program.attribute();
+    await harness.sql(program.orgId, `update connection set status = 'disabled' where id = $1`, [program.connectionId]);
+    const others = [
+      await program.orgWideConnection('client_supplied', { last_sync_at: SYNCED, status: 'disabled' }),
+      await foreign.orgWideConnection('client_supplied', { last_sync_at: SYNCED }),
+      await sibling.orgWideConnection('client_supplied', { last_sync_at: SYNCED, program_id: sibling.id }),
+    ];
+    try {
+      expect(await said(program, link.id)).toEqual({ provenance: ['first_party'], synced: null });
+    } finally {
+      for (const other of others) await other.remove();
+    }
+  });
+});
+
 it('lists the links of the requested program only', async () => {
   const [program, other] = [await createProgram(harness), await createProgram(harness)];
   const [mine, theirs] = [await program.link('alpha'), await other.link('alpha')];

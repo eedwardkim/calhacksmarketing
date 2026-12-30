@@ -2,12 +2,13 @@ import { ATTRIBUTION_MODEL_VERSION, type AttributionPlacementSnapshot, toAttribu
 import { ATTRIBUTION_WINDOW_DAYS_ALLOWED, ATTRIBUTION_WINDOW_DAYS_DEFAULT } from '@waggle/contracts/constants';
 import type { AttributionConversion, AttributionTouch } from '@waggle/contracts/domain';
 import { ATTRIBUTION_VIEWS } from '@waggle/contracts/enums';
-import type { AttributionEnginePort } from '@waggle/contracts/ports';
-import { lockAttributionProgram, type TenantTx, withTenantTx, writeAttributionRun } from '@waggle/db';
+import type { AttributionEnginePort, RateLimitPort } from '@waggle/contracts/ports';
+import { type TenantTx, withTenantTx, writeAttributionRun } from '@waggle/db';
 import { sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
 import { z } from 'zod';
 import { getWebEnv } from '../../../../../lib/env';
+import { ApiError } from '../../../../../lib/errors';
 import { authenticate, authorizeProgram, parseId, WRITE_ROLES } from '../../_shared/access';
 import { conflict, json, notFound, readBody, route, type RouteDeps } from '../../_shared/http';
 
@@ -15,8 +16,13 @@ const CreateRunSchema = z.strictObject({
   window_days: z.literal([...ATTRIBUTION_WINDOW_DAYS_ALLOWED]).default(ATTRIBUTION_WINDOW_DAYS_DEFAULT),
 });
 
+/** A run reads and rewrites a whole program, so one program gets only a few per minute. */
+const RUN_LIMIT = 6;
+const RUN_WINDOW_S = 60;
+
 export interface AttributionRunDeps extends RouteDeps {
   attribution: AttributionEnginePort;
+  rateLimit: RateLimitPort;
   /** The commit to store with the run. Injected dependencies never fall back to the process environment. */
   codeSha?: string;
 }
@@ -31,9 +37,12 @@ export function createAttributionRunHandlers(injected?: AttributionRunDeps) {
       // Only a release image knows its commit (V3 §9.5).
       const codeSha = (injected ? injected.codeSha : getWebEnv().GIT_SHA) ?? 'unknown';
 
+      const { allowed, retryAfterSec } = await deps.rateLimit.consume(orgId, `attribution.run:${programId}`, RUN_LIMIT, RUN_WINDOW_S);
+      if (!allowed) throw new ApiError(429, 'rate_limited', 'Too many requests. Try again shortly.', { 'Retry-After': String(retryAfterSec) });
+
       const run = await withTenantTx(deps.db, orgId, async (trx) => {
         // Before any read: see lockAttributionProgram for what goes wrong the other way round.
-        await lockAttributionProgram(trx, orgId, programId);
+        await tryLockAttributionProgram(trx, orgId, programId);
         const program = await trx
           .selectFrom('program')
           .select(['sealed_at', sql<Date>`clock_timestamp()`.as('read_at')])
@@ -70,6 +79,20 @@ export function createAttributionRunHandlers(injected?: AttributionRunDeps) {
       return json(run, 201);
     }),
   };
+}
+
+/**
+ * The lock of lockAttributionProgram, under the same key, but without the wait: a request that queued here would
+ * hold a connection of the small web pool until the other run ends. The worker keeps waiting for its turn.
+ */
+async function tryLockAttributionProgram(trx: TenantTx, orgId: string, programId: string): Promise<void> {
+  const lockKey = `${orgId.toLowerCase()}:${programId.toLowerCase()}`;
+  const { rows } = await sql<{ locked: boolean }>`
+    select pg_try_advisory_xact_lock(hashtextextended(${lockKey}::text, 0)) as locked
+  `.execute(trx);
+  if (!rows[0]?.locked) {
+    throw conflict('attribution_run_in_progress', 'An attribution run is already in progress for this program. Try again shortly.');
+  }
 }
 
 /** Full microseconds: a Date would round a touch right after a conversion back onto it. */

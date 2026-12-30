@@ -6,7 +6,7 @@ import { createCostHandlers } from '../costs/handlers';
 import { createLinkHandlers } from '../links/handlers';
 import { createViewHandlers } from '../views/handlers';
 import { createAttributionRunHandlers } from './[id]/attribution-runs/handlers';
-import { call, createHarness, type Harness, idOf, TENANTS } from './_shared/testing';
+import { call, createHarness, type Harness, idOf, NO_LIMIT, TENANTS } from './_shared/testing';
 import { createProgramHandlers } from './handlers';
 
 let harness: Harness;
@@ -83,7 +83,7 @@ describe.each(SETUPS)('$tenant: from a new link to its attributed cost', ({ tena
       );
     }
 
-    const run = createAttributionRunHandlers({ ...harness.deps, attribution: createAttributionEnginePort() });
+    const run = createAttributionRunHandlers({ ...harness.deps, attribution: createAttributionEnginePort(), rateLimit: NO_LIMIT });
     expect(await call(run.POST, { caller, id: programId, body: {} })).toMatchObject({ status: 201, body: { window_days: 30, conversion_count: 3 } });
 
     const table = LinksTableDtoSchema.parse((await call(createViewHandlers(harness.deps).links.GET, { caller, query: { program_id: programId } })).body);

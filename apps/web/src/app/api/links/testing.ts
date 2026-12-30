@@ -86,14 +86,14 @@ export const bindingsOf = (harness: Harness, tenant: TenantName, linkId: string)
 export async function addDestination(
   harness: Harness,
   tenant: TenantName,
-  { status = 'active', prefixes = ['/other'] }: { status?: string; prefixes?: string[] } = {},
+  { status = 'active', prefixes = ['/other'], arrival = null }: { status?: string; prefixes?: string[]; arrival?: string | null } = {},
 ): Promise<string> {
   const id = uuidv7();
   await harness.sql(
     TENANTS[tenant].org_id,
-    `insert into destination (org_id, id, name, base_url, allowed_path_prefixes, is_conversion_endpoint, landing_url_pattern, approved_by, status)
-     values ($1, $2, 'Second origin', 'https://second.example.invalid', $3, false, $4, $5, $6)`,
-    [TENANTS[tenant].org_id, id, prefixes, `https://second.example.invalid${prefixes[0]}`, idOf(tenant, 'auth.user'), status],
+    `insert into destination (org_id, id, name, base_url, allowed_path_prefixes, is_conversion_endpoint, landing_url_pattern, approved_by, status, arrival_url_pattern)
+     values ($1, $2, 'Second origin', 'https://second.example.invalid', $3, false, $4, $5, $6, $7)`,
+    [TENANTS[tenant].org_id, id, prefixes, `https://second.example.invalid${prefixes[0]}`, idOf(tenant, 'auth.user'), status, arrival],
   );
   return id;
 }
@@ -135,12 +135,17 @@ export async function overlapping<T>(
   await withTenantTx(harness.db, org_id, async (trx) => {
     await sql`select 1 from ${sql.table(row.table)} where id = ${row.id} for update`.execute(trx);
     pending.push(...requests.map((send) => send()));
-    await vi.waitFor(async () => {
-      const [waiting] = await harness.sql<{ n: number }>(org_id, `
-        select count(distinct l.pid)::int as n from pg_locks l join pg_stat_activity a using (pid)
-        where not l.granted and a.datname = current_database()`);
-      expect(waiting?.n).toBe(requests.length);
-    }, { timeout: 10_000, interval: 25 });
+    await untilWaiting(harness, tenant, requests.length);
   });
   return Promise.all(pending);
+}
+
+/** Returns once exactly that many transactions wait for a lock. */
+export function untilWaiting(harness: Harness, tenant: TenantName, count: number): Promise<void> {
+  return vi.waitFor(async () => {
+    const [waiting] = await harness.sql<{ n: number }>(TENANTS[tenant].org_id, `
+      select count(distinct l.pid)::int as n from pg_locks l join pg_stat_activity a using (pid)
+      where not l.granted and a.datname = current_database()`);
+    expect(waiting?.n).toBe(count);
+  }, { timeout: 10_000, interval: 25 });
 }

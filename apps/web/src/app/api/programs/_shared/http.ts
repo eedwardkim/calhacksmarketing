@@ -3,7 +3,9 @@ import type { Database } from '@waggle/db';
 import type { Kysely } from 'kysely';
 import type { z } from 'zod';
 import { getContainer } from '../../../../lib/container';
+import { getWebEnv } from '../../../../lib/env';
 import { ApiError, toErrorResponse } from '../../../../lib/errors';
+import { assertSameOrigin } from '../../../../lib/same-origin';
 import { translateDbError } from './db-errors';
 
 // Shared by every L3 route. Relative imports on purpose: the unit and db test projects have no '@/' alias.
@@ -11,7 +13,11 @@ import { translateDbError } from './db-errors';
 export interface RouteDeps {
   db: Kysely<Database>;
   authGuard: AuthGuardPort;
+  /** Only tests set it. The container has none, and then BETTER_AUTH_URL names the app. */
+  appOrigin?: string;
 }
+
+const READ_METHODS = new Set(['GET', 'HEAD']);
 
 export interface RouteContext<P> {
   params: Promise<P>;
@@ -30,6 +36,7 @@ export function route<D extends RouteDeps, P = ItemParams>(
     try {
       // WebContainer has every port a route may ask for, and D only ever names a subset of them.
       const deps = injected ?? (getContainer() as RouteDeps as D);
+      if (!READ_METHODS.has(request.method)) assertSameOrigin(request, deps.appOrigin ?? getWebEnv().BETTER_AUTH_URL);
       return await run(request, deps, await context.params);
     } catch (error) {
       return toErrorResponse(translateDbError(error));
@@ -41,7 +48,8 @@ export function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }
 
-export const noContent = (): Response => new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+export const noContent = (headers: Record<string, string> = {}): Response =>
+  new Response(null, { status: 204, headers: { ...headers, 'Cache-Control': 'no-store' } });
 
 export async function readBody<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
   // A cross-site form post cannot send this type without a CORS preflight.

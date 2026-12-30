@@ -1,4 +1,5 @@
-import { OTHER_PROGRAM, PROGRAM } from './support/ids';
+import { readFile } from 'node:fs/promises';
+import { OTHER_PROGRAM, PROGRAM, SIBLING_PROGRAM } from './support/ids';
 import { expect, test } from './support/test';
 
 test('shows both touches side by side on the Overview', async ({ page, signIn }) => {
@@ -20,6 +21,25 @@ test('says plainly what Learnings cannot show yet', async ({ page, signIn }) => 
   await expect(page.getByText('This cycle has not been sealed yet.')).toBeVisible();
   await expect(page.getByText('Not available until this cycle is sealed.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Export sealed CSV' })).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('exports a sealed cycle with a reason', async ({ page, signIn }) => {
+  await signIn('owner');
+  await page.goto(`/programs/${SIBLING_PROGRAM}/learnings?tab=seal`);
+  await page.getByRole('button', { name: 'Export sealed CSV' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export sealed CSV' });
+  await dialog.getByLabel('Reason').fill('Review of the last cycle');
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Download CSV' }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^cycle-seal-[a-z0-9-]+\.csv$/);
+  const lines = (await readFile(await download.path(), 'utf8')).trimEnd().split('\r\n');
+  await download.delete();
+  expect(lines).toEqual([
+    expect.stringMatching(/^# exported_by=\S+ exported_at=\S+ program=\S+ filter=\S+ row_count=2 reason=Review of the last cycle$/),
+    '"sealed_at","checksum_sha256","metric_key","dimension_source","value","provenance"',
+    expect.stringMatching(/^"[^"]+","[0-9a-f]{64}","conversions","flyers","42","first_party"$/),
+    expect.stringMatching(/^"[^"]+","[0-9a-f]{64}","conversions","newsletter","","first_party"$/),
+  ]);
+  await expect(dialog).toContainText('The file was downloaded.');
 });
 
 test('opens all eight Settings tabs', async ({ page, signIn }) => {

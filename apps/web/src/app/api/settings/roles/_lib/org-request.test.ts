@@ -25,12 +25,12 @@ describe('orgRoute', () => {
   it('accepts requests from the app itself and from clients that send no origin', async () => {
     expect((await post({})).status).toBe(200);
     expect((await post({ headers: { origin: deps.appOrigin } })).status).toBe(200);
-    expect((await post({ headers: { origin: 'http://127.0.0.1:3001', 'sec-fetch-site': 'same-origin' } })).status).toBe(200);
+    expect((await post({ headers: { origin: deps.appOrigin, 'sec-fetch-site': 'same-origin' } })).status).toBe(200);
   });
 
   it.each([
     [{ origin: 'https://other.example.invalid' }], [{ origin: 'null' }], [{ 'sec-fetch-site': 'cross-site' }],
-    [{ 'sec-fetch-site': 'same-site', origin: deps.appOrigin }],
+    [{ 'sec-fetch-site': 'same-site', origin: deps.appOrigin }], [{ 'sec-fetch-site': 'same-origin', origin: 'http://127.0.0.1:3001' }],
   ])('refuses a write from elsewhere before anything else runs: %j', async (headers) => {
     handler.mockClear();
     expect(await post({ headers })).toMatchObject({ status: 403, body: { error: { code: 'cross_site_request' } } });

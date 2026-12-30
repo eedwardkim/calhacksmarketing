@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { OTHER_PROGRAM, PROGRAM } from './support/ids';
+import { OTHER_PROGRAM, PROGRAM, SIBLING_PROGRAM } from './support/ids';
 import type { Sessions } from './support/session-names';
 import { expect, test } from './support/test';
 
@@ -37,6 +37,8 @@ const STATES: State[] = [
   { name: 'reminders', who: 'outreach', path: program('incomplete'), open: press('Send reminders') },
   { name: 'Overview', who: 'owner', path: program('overview') },
   ...['retention', 'creative', 'seal'].map((tab) => ({ name: `Learnings, ${tab}`, who: 'owner' as const, path: `${program('learnings')}?tab=${tab}` })),
+  { name: 'sealed cycle', who: 'owner', path: `${program('learnings', SIBLING_PROGRAM)}?tab=seal` },
+  { name: 'sealed cycle, export', who: 'owner', path: `${program('learnings', SIBLING_PROGRAM)}?tab=seal`, open: press('Export sealed CSV') },
   ...settings.map((tab) => ({ name: `Settings, ${tab}`, who: 'owner' as const, path: `/settings?tab=${tab}`, open: (page: Page) => page.waitForLoadState('networkidle') })),
 ];
 

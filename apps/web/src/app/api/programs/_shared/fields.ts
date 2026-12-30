@@ -12,6 +12,10 @@ export const LabelSchema = z
   .max(200)
   .refine((value) => !hasControlChar(value));
 
+/** The same test as the audit log, which can never be erased and therefore refuses contact data. */
+const EMAIL_LIKE = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+/;
+export const hasContactData = (text: string): boolean => EMAIL_LIKE.test(text);
+
 /** Matches source_bucket_key_format, and keeps the other keys in the same shape. */
 export const KeySchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/);
 

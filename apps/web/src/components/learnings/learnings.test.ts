@@ -101,10 +101,12 @@ describe('cycle seal', () => {
     metrics: [{ metric_key: 'credit_micros', dimensions: ['source_bucket'], values: 12, withheld: 3 }],
   };
   const render = (data: CycleSealData, programSealedAt: string | null = null, timezone = 'America/Los_Angeles') =>
-    renderToStaticMarkup(createElement(CycleSeal, { data, programSealedAt, timezone }));
-  /** The text that the export button points to. */
+    renderToStaticMarkup(createElement(CycleSeal, { orgId: ORG, programId: PROGRAM, data, programSealedAt, timezone }));
+  /** The text that the export button points to, or null when the button can be used. */
   const exportNote = (html: string) => {
-    const [button = ''] = html.match(/<button[^>]*>/g) ?? [];
+    const [button = ''] = html.match(/<button[^>]*>(?=Export sealed CSV)/g) ?? [];
+    expect(button).not.toBe('');
+    if (!button.includes('disabled')) return null;
     expect(button).toContain('aria-disabled="true"');
     const id = button.match(/aria-describedby="([^"]+)"/)?.[1];
     return html.match(new RegExp(`<span id="${id}"[^>]*>([^<]*)</span>`))?.[1];
@@ -124,7 +126,8 @@ describe('cycle seal', () => {
     expect(html).toContain(checksum);
     expect(html).toContain('first_party');
     expect(visible(rowOf(html, 'credit_micros'))).toContain('credit_micros source_bucket 12 3');
-    expect(exportNote(html)).toBe('Sealed CSV export requires an authorized export route (pending route handoff).');
+    expect(exportNote(html)).toBeNull();
+    expect(html).not.toContain('route handoff');
     expect(render({ sealed: true, rollups: [rollup] }, null, 'Europe/Berlin')).toMatch(/2026-12-01 10:00 /);
   });
 
@@ -132,5 +135,11 @@ describe('cycle seal', () => {
     expect(render({ sealed: true, rollups: [] })).toContain('The sealed rows come from a source that must not be shown here.');
     expect(render({ sealed: true, rollups: [{ ...rollup, metrics: null }] })).toContain('The contents of this seal cannot be read.');
     expect(render({ sealed: false, rollups: [] }, rollup.sealed_at)).toContain('but it has no sealed rows');
+  });
+
+  it('exports nothing that the page cannot show', () => {
+    for (const rollups of [[], [{ ...rollup, metrics: null }], [rollup, { ...rollup, metrics: null }]]) {
+      expect(exportNote(render({ sealed: true, rollups }))).toBe('Not available, because the sealed rows cannot be shown.');
+    }
   });
 });

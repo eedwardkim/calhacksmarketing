@@ -1,20 +1,21 @@
 import { createAttributionEnginePort } from '@waggle/attribution';
+import { createRateLimitPort } from '@waggle/auth';
 import type { AttributionCreditRow, AttributionInput } from '@waggle/contracts/domain';
 import { ATTRIBUTION_VIEWS, type Role } from '@waggle/contracts/enums';
-import { withTenantTx } from '@waggle/db';
+import { lockAttributionProgram, withTenantTx } from '@waggle/db';
 import { sql } from 'kysely';
 import { v7 as uuidv7 } from 'uuid';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { EACH_TENANT, otherTenant, overlapping, whileInsertsFail } from '../../../links/testing';
-import { call, createHarness, type Harness, idOf, type TenantName, TENANTS } from '../../_shared/testing';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EACH_TENANT, otherTenant, untilWaiting, whileInsertsFail } from '../../../links/testing';
+import { APP_ORIGIN, call, createHarness, type Harness, idOf, NO_LIMIT, type TenantName, TENANTS } from '../../_shared/testing';
 import { createAttributionRunHandlers } from './handlers';
 import { arrange, creditsOf, daysBefore, run } from './testing';
 
 // Only handlers without injected dependencies read these two, as the route does in production.
-const webEnv = vi.hoisted((): { GIT_SHA?: string } => ({}));
+const webEnv = vi.hoisted((): { GIT_SHA?: string; BETTER_AUTH_URL?: string } => ({}));
 vi.mock('../../../../../lib/env', () => ({ getWebEnv: () => webEnv }));
 vi.mock('../../../../../lib/container', () => ({
-  getContainer: () => ({ ...harness.deps, attribution: createAttributionEnginePort() }),
+  getContainer: () => ({ db: harness.db, authGuard: harness.deps.authGuard, attribution: createAttributionEnginePort(), rateLimit: NO_LIMIT }),
 }));
 
 const PROGRAM = idOf('hive', 'program');
@@ -102,15 +103,21 @@ describe.each(EACH_TENANT)('$tenant', ({ tenant }) => {
     },
   );
 
-  it('leaves exactly one committed run when two overlap', async () => {
+  it('commits one run when two overlap, and answers the other at once', async () => {
     const before = await runsOf(tenant);
-    const answers = await overlapping(harness, tenant, { table: 'program', id: idOf(tenant, 'program') }, [() => run(harness, tenant), () => run(harness, tenant)]);
-    expect(answers.map(({ status }) => status)).toEqual([201, 201]);
-    const ids = answers.map(({ body }) => body.attribution_run_id);
+    const { first, second } = await withTenantTx(harness.db, TENANTS[tenant].org_id, async (trx) => {
+      await sql`select 1 from program where id = ${idOf(tenant, 'program')} for update`.execute(trx);
+      const pending = run(harness, tenant); // has the lock of the program, and waits to make itself the active run
+      await untilWaiting(harness, tenant, 1);
+      // Wrapped in an object: an async function would otherwise wait for the run that waits for this row.
+      return { first: pending, second: await run(harness, tenant) };
+    });
+    const answers = [await first, second];
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect(second).toMatchObject({ status: 409, body: { error: { code: 'attribution_run_in_progress' } } });
     const added = (await runsOf(tenant)).filter(({ id }) => !before.some((stored) => stored.id === id));
-    expect(added.map(({ id }) => id).sort()).toEqual([...ids].sort());
-    expect(added.map(({ status }) => status).sort()).toEqual(['committed', 'superseded']);
-    expect((await runsOf(tenant)).filter(({ status, active }) => status === 'committed' || active)).toMatchObject([{ status: 'committed', active: true }]);
+    expect(added).toMatchObject([{ id: answers[0]?.body.attribution_run_id, status: 'committed', active: true }]);
+    expect((await runsOf(tenant)).filter(({ status, active }) => status === 'committed' || active)).toEqual(added);
   });
 
   it.each<[string, (input: AttributionInput) => AttributionCreditRow[]]>([
@@ -139,26 +146,6 @@ describe.each(EACH_TENANT)('$tenant', ({ tenant }) => {
   });
 });
 
-it('reads only after it holds the lock of the program (V3 §6)', async () => {
-  const { subject, touch, conversion } = arrange(harness, 'hive');
-  const { org_id } = TENANTS.hive;
-  const person = await subject();
-  const goal = await conversion(person);
-  const { pending, late } = await withTenantTx(harness.db, org_id, async (trx) => {
-    await sql`select pg_advisory_xact_lock(hashtextextended(${`${org_id}:${PROGRAM}`}::text, 0))`.execute(trx);
-    const response = run(harness, 'hive');
-    await vi.waitFor(async () => {
-      const waiting = await harness.sql(org_id, `
-        select 1 from pg_locks l join pg_stat_activity a using (pid) where l.locktype = 'advisory' and not l.granted and a.datname = current_database()`);
-      expect(waiting).toHaveLength(1);
-    }, { timeout: 10_000, interval: 25 });
-    // Wrapped in an object: an async function would otherwise wait for the response that waits for this lock.
-    return { pending: response, late: await touch(person, daysBefore(1)) };
-  });
-  expect((await pending).status).toBe(201);
-  expect((await creditsOf(harness, 'hive', goal)).last_touch).toMatchObject([{ credit_kind: 'attributed', touch_id: late }]);
-});
-
 it('a program without conversions gets an empty run and leaves the other programs alone', async () => {
   const { attribution_run_id: first } = await succeed('hive');
   const { attribution_run_id: id, conversion_count } = await succeed('hive', { id: SECOND_PROGRAM });
@@ -166,6 +153,73 @@ it('a program without conversions gets an empty run and leaves the other program
   expect(await runsOf('hive', SECOND_PROGRAM)).toEqual([{ id, status: 'committed', window_days: 30, active: true }]);
   expect(await harness.sql(TENANTS.hive.org_id, 'select 1 from attribution_credit where run_id = $1', [id])).toEqual([]);
   expect((await runsOf('hive')).filter(({ active }) => active)).toMatchObject([{ id: first, status: 'committed' }]);
+});
+
+describe('the lock of the program (V3 §6)', () => {
+  const lock = (trx: Parameters<typeof lockAttributionProgram>[0], tenant: TenantName) =>
+    lockAttributionProgram(trx, TENANTS[tenant].org_id.toUpperCase(), idOf(tenant, 'program').toUpperCase());
+
+  it('is the one that the worker waits for: while it is held, a request is refused before it reads anything', async () => {
+    const computeRunCredits = vi.fn();
+    const response = await withoutEffect(() =>
+      withTenantTx(harness.db, TENANTS.hive.org_id, async (trx) => {
+        await lock(trx, 'hive');
+        return run(harness, 'hive', {}, { computeRunCredits });
+      }));
+    expect(response).toMatchObject({ status: 409, body: { error: { code: 'attribution_run_in_progress' } } });
+    expect(computeRunCredits).not.toHaveBeenCalled();
+  });
+
+  it('is free again afterwards, and the next run sees what was written in the meantime', async () => {
+    const { subject, touch, conversion } = arrange(harness, 'hive');
+    const person = await subject();
+    const goal = await conversion(person);
+    const late = await withTenantTx(harness.db, TENANTS.hive.org_id, async (trx) => {
+      await lock(trx, 'hive');
+      expect((await run(harness, 'hive')).status).toBe(409);
+      return touch(person, daysBefore(1));
+    });
+    await succeed('hive');
+    expect((await creditsOf(harness, 'hive', goal)).last_touch).toMatchObject([{ credit_kind: 'attributed', touch_id: late }]);
+  });
+
+  it('belongs to one program: another program and another organization are not held up', async () => {
+    const statuses = await withTenantTx(harness.db, TENANTS.hive.org_id, async (trx) => {
+      await lock(trx, 'hive');
+      return [(await run(harness, 'hive', { id: SECOND_PROGRAM })).status, (await run(harness, 'nonHive')).status];
+    });
+    expect(statuses).toEqual([201, 201]);
+  });
+});
+
+describe('the limit of six runs per minute', () => {
+  beforeEach(() => harness.sql(TENANTS.hive.org_id, 'delete from rate_limit_bucket'));
+
+  /** Never starts so close to the end of a window that the requests would fall into two. */
+  const inOneWindow = async () => {
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 10_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
+  };
+
+  it('answers the seventh request with the time to wait, and counts each program on its own', { timeout: 60_000 }, async () => {
+    const limited = (options = {}) => run(harness, 'hive', options, createAttributionEnginePort(), createRateLimitPort({ db: harness.db }));
+    await inOneWindow();
+    for (let n = 1; n <= 6; n += 1) expect((await limited()).status).toBe(201);
+    const seventh = await withoutEffect(limited);
+    expect(seventh).toMatchObject({ status: 429, body: { error: { code: 'rate_limited' } } });
+    expect(Number(seventh.headers.get('retry-after'))).toSatisfy((seconds: number) => Number.isInteger(seconds) && seconds >= 1 && seconds <= 60);
+    expect((await limited({ id: SECOND_PROGRAM })).status).toBe(201);
+  });
+
+  it('counts only requests that were allowed and valid', async () => {
+    const consume = vi.fn(NO_LIMIT.consume);
+    const send = (options: Parameters<typeof run>[2]) => run(harness, 'hive', options, createAttributionEnginePort(), { consume });
+    await send({ body: { window_days: 14 } });
+    await send({ caller: { tenant: 'hive', role: 'analyst' } });
+    expect(consume).not.toHaveBeenCalled();
+    await send({});
+    expect(consume.mock.calls).toEqual([[TENANTS.hive.org_id, `attribution.run:${PROGRAM}`, 6, 60]]);
+  });
 });
 
 describe('the commit that a run stores (V3 §9.5)', () => {
@@ -180,13 +234,13 @@ describe('the commit that a run stores (V3 §9.5)', () => {
   };
 
   it.each([{ GIT_SHA: COMMIT, stored: COMMIT }, { GIT_SHA: undefined, stored: 'unknown' }])('is $stored when GIT_SHA is $GIT_SHA', async ({ GIT_SHA, stored }) => {
-    webEnv.GIT_SHA = GIT_SHA;
+    Object.assign(webEnv, { GIT_SHA, BETTER_AUTH_URL: APP_ORIGIN });
     expect(await commitOf(createAttributionRunHandlers())).toBe(stored);
   });
 
   it.each([{ codeSha: COMMIT, stored: COMMIT }, { codeSha: undefined, stored: 'unknown' }])('is $stored when $codeSha is injected', async ({ codeSha, stored }) => {
     webEnv.GIT_SHA = 'f'.repeat(40);
-    expect(await commitOf(createAttributionRunHandlers({ ...harness.deps, attribution: createAttributionEnginePort(), codeSha }))).toBe(stored);
+    expect(await commitOf(createAttributionRunHandlers({ ...harness.deps, attribution: createAttributionEnginePort(), rateLimit: NO_LIMIT, codeSha }))).toBe(stored);
   });
 });
 

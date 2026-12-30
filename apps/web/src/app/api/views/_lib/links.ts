@@ -148,7 +148,7 @@ async function loadLastSync(trx: TenantTx, { orgId, program }: ProgramContext): 
     .selectFrom('connection')
     .select(sql<Date | null>`max(last_sync_at)`.as('at'))
     .where('org_id', '=', orgId)
-    .where('program_id', '=', program.id)
+    .where((eb) => eb.or([eb('program_id', '=', program.id), eb('program_id', 'is', null)]))
     .where('status', '=', 'active')
     .executeTakeFirst();
   return row?.at?.toISOString() ?? null;
